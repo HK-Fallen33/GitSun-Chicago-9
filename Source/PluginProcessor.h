@@ -2,7 +2,10 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
+#include <array>
+#include <atomic>
 #include <cmath>
+#include <vector>
 
 // Filtre biquad (formules RBJ). L'état est en double pour rester stable à basse fréquence.
 struct Biquad
@@ -43,6 +46,18 @@ struct Biquad
         set (1.0 + alpha / A, 1.0 + alpha * A, -2.0 * cw, 1.0 - alpha * A, -2.0 * cw, 1.0 - alpha / A);
     }
 
+    void setAllPass (double fs, double f, double q)
+    {
+        const double w = 2.0 * juce::MathConstants<double>::pi * f / fs;
+        const double cw = std::cos (w), alpha = std::sin (w) / (2.0 * q);
+        const double a0 = 1.0 + alpha;
+        b0 = (1.0 - alpha) / a0;
+        b1 = (-2.0 * cw) / a0;
+        b2 = (1.0 + alpha) / a0;
+        a1 = (-2.0 * cw) / a0;
+        a2 = (1.0 - alpha) / a0;
+    }
+
 private:
     void set (double a0, double nb0, double nb1, double nb2, double na1, double na2) noexcept
     {
@@ -51,21 +66,31 @@ private:
     }
 };
 
-// Tout ce qui est propre à un canal (gauche ou droite)
 struct Channel
 {
-    // Partie "ampli" (tourne en suréchantillonné)
+    // Partie "ampli" (suréchantillonnée)
     Biquad coupHP1, plateLP1, coupHP2, plateLP2, interHP, interLP, outHP, outLP;
-    // Partie "haut-parleur" (fréquence normale)
+    // DOD 250 (pré-ampli)
+    Biquad dodHP, dodLP;
+    // Univibe (4 étages all-pass)
+    std::array<Biquad, 4> vibeAP;
+    // Voicing / IR HP
     Biquad spkHP, spkPeak1, spkPeak2, spkLP1, spkLP2;
+    // Carbon Copy (filtre sombre dans la boucle)
+    Biquad delayLP;
+
     float sagEnv = 0.0f;
+    float delayLPState = 0.0f;
 
     void reset()
     {
         for (auto* f : { &coupHP1, &plateLP1, &coupHP2, &plateLP2, &interHP, &interLP, &outHP, &outLP,
-                         &spkHP, &spkPeak1, &spkPeak2, &spkLP1, &spkLP2 })
+                         &dodHP, &dodLP, &spkHP, &spkPeak1, &spkPeak2, &spkLP1, &spkLP2, &delayLP })
             f->reset();
+        for (auto& ap : vibeAP)
+            ap.reset();
         sagEnv = 0.0f;
+        delayLPState = 0.0f;
     }
 };
 
@@ -87,7 +112,7 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override { return 1.5; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -98,21 +123,63 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    void loadCustomImpulseResponse (const juce::File& wavFile);
+    juce::String getCustomIRName() const { return customIRName; }
+    float getDetectedPitchHz() const noexcept { return detectedPitchHz.load (std::memory_order_relaxed); }
+
     juce::AudioProcessorValueTreeState apvts;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     float tubeChain (Channel& c, float x, float inGain, float volLin, float sag) noexcept;
+    void updateCabinetFilters (int irChoice);
+    void updateTuner (const float* monoData, int numSamples);
 
+    // Paramètres existants
     std::atomic<float>* inputParam  = nullptr;
     std::atomic<float>* volumeParam = nullptr;
     std::atomic<float>* sagParam    = nullptr;
     std::atomic<float>* masterParam = nullptr;
     std::atomic<float>* cabParam    = nullptr;
 
-    // Suréchantillonnage x4 pour limiter l'aliasing de la saturation
+    // IR & Effets
+    std::atomic<float>* cabIRParam      = nullptr;
+    std::atomic<float>* tunerOnParam    = nullptr;
+    std::atomic<float>* driveOnParam    = nullptr;
+    std::atomic<float>* driveGainParam  = nullptr;
+    std::atomic<float>* driveLevelParam = nullptr;
+    std::atomic<float>* vibeOnParam     = nullptr;
+    std::atomic<float>* vibeRateParam   = nullptr;
+    std::atomic<float>* vibeDepthParam  = nullptr;
+    std::atomic<float>* delayOnParam    = nullptr;
+    std::atomic<float>* delayTimeParam  = nullptr;
+    std::atomic<float>* delayRegenParam = nullptr;
+    std::atomic<float>* delayMixParam   = nullptr;
+    std::atomic<float>* reverbOnParam   = nullptr;
+    std::atomic<float>* reverbMixParam  = nullptr;
+
     juce::dsp::Oversampling<float> oversampling { 2, 2,
         juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false };
+
+    juce::dsp::Convolution irConvolution;
+    bool customIRLoaded = false;
+    juce::String customIRName;
+    int lastCabIRChoice = -1;
+
+    juce::AudioBuffer<float> delayBuffer;
+    int delayWritePos = 0;
+
+    juce::dsp::Reverb springReverb;
+    juce::dsp::Reverb::Parameters reverbParams;
+
+    // Tuner (autocorrélation légère)
+    std::vector<float> tunerRing;
+    int tunerWritePos = 0;
+    int tunerSampleCounter = 0;
+    std::atomic<float> detectedPitchHz { 0.0f };
+
+    double currentSampleRate = 44100.0;
+    float vibePhase = 0.0f;
 
     Channel ch[2];
     float sagAtk = 0.001f, sagRel = 0.0001f;

@@ -1,5 +1,26 @@
 #include "PluginEditor.h"
 
+namespace
+{
+    juce::String freqToNoteText (float hz)
+    {
+        if (hz <= 20.0f)
+            return "--";
+
+        const float midi = 69.0f + 12.0f * std::log2 (hz / 440.0f);
+        const int nearest = (int) std::round (midi);
+        const float cents = (midi - (float) nearest) * 100.0f;
+
+        static const char* notes[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const int noteIdx = ((nearest % 12) + 12) % 12;
+        const int octave = (nearest / 12) - 1;
+
+        const juce::String sign = cents >= 0.0f ? "+" : "";
+        return juce::String (notes[noteIdx]) + juce::String (octave)
+             + "  (" + sign + juce::String ((int) std::round (cents)) + "c)";
+    }
+}
+
 //==============================================================================
 void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPos, float startAngle, float endAngle, juce::Slider&)
@@ -15,7 +36,6 @@ void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
         return juce::Point<float> (c.x + rad * std::sin (a), c.y - rad * std::cos (a));
     };
 
-    // Graduations 0 à 10 sur le panneau
     g.setColour (juce::Colour (0xffd9c48a));
     for (int i = 0; i <= 10; ++i)
     {
@@ -24,21 +44,17 @@ void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
         g.fillEllipse (juce::Rectangle<float> (d, d).withCentre (p));
     }
 
-    // Ombre portée
     g.setColour (juce::Colours::black.withAlpha (0.55f));
     g.fillEllipse (juce::Rectangle<float> (kr * 2.0f + 4.0f, kr * 2.0f + 4.0f).withCentre (c.translated (1.5f, 2.5f)));
 
-    // Jupe sombre
     g.setColour (juce::Colour (0xff4a3a22));
     g.fillEllipse (juce::Rectangle<float> (kr * 2.0f + 3.0f, kr * 2.0f + 3.0f).withCentre (c));
 
-    // Corps en bakélite ivoire
     juce::ColourGradient grad (juce::Colour (0xfff6e9c8), c.x - kr * 0.4f, c.y - kr * 0.5f,
                                juce::Colour (0xffb59a5a), c.x + kr * 0.8f, c.y + kr * 0.9f, true);
     g.setGradientFill (grad);
     g.fillEllipse (juce::Rectangle<float> (kr * 2.0f, kr * 2.0f).withCentre (c));
 
-    // Repère
     g.setColour (juce::Colour (0xff3a2a18));
     g.drawLine (juce::Line<float> (polar (angle, kr * 0.2f), polar (angle, kr * 0.88f)), 3.2f);
 }
@@ -49,7 +65,6 @@ void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& bt
     const auto c = b.getCentre();
     const bool on = btn.getToggleState();
 
-    // Voyant à gemme rouge
     const auto lamp = juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ c.x, b.getY() + 9.0f });
     if (on)
     {
@@ -61,14 +76,12 @@ void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& bt
     g.setColour (juce::Colour (0xff9b9890));
     g.drawEllipse (lamp, 1.5f);
 
-    // Embase chromée
     const auto base = juce::Point<float> (c.x, c.y + 8.0f);
     g.setColour (juce::Colour (0xff6d6a62));
     g.fillEllipse (juce::Rectangle<float> (26.0f, 26.0f).withCentre (base));
     g.setColour (juce::Colour (0xffbdb9ae));
     g.fillEllipse (juce::Rectangle<float> (22.0f, 22.0f).withCentre (base));
 
-    // Levier
     const auto tip = juce::Point<float> (base.x, base.y + (on ? -19.0f : 19.0f));
     g.setColour (juce::Colour (0xffd7d4cb));
     g.drawLine (juce::Line<float> (base, tip), 5.0f);
@@ -78,8 +91,102 @@ void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& bt
 }
 
 //==============================================================================
+FxDrawerPanel::FxDrawerPanel (Chicago9Processor& p) : proc (p)
+{
+    auto initToggle = [&] (juce::ToggleButton& b, const juce::String& paramId, std::unique_ptr<ButtonAttachment>& att)
+    {
+        b.setClickingTogglesState (true);
+        addAndMakeVisible (b);
+        att = std::make_unique<ButtonAttachment> (proc.apvts, paramId, b);
+    };
+
+    initToggle (tunerBtn,  "tunerOn",  tunerAtt);
+    initToggle (driveBtn,  "driveOn",  driveAtt);
+    initToggle (vibeBtn,   "vibeOn",   vibeAtt);
+    initToggle (delayBtn,  "delayOn",  delayAtt);
+    initToggle (reverbBtn, "reverbOn", reverbAtt);
+
+    setupMiniSlider (driveGain,  "");
+    setupMiniSlider (driveLevel, "");
+    setupMiniSlider (vibeRate,   " Hz");
+    setupMiniSlider (vibeDepth,  "");
+    setupMiniSlider (delayTime,  " ms");
+    setupMiniSlider (delayRegen, "");
+    setupMiniSlider (delayMix,   "");
+    setupMiniSlider (reverbMix,  "");
+
+    driveGainAtt   = std::make_unique<SliderAttachment> (proc.apvts, "driveGain",   driveGain);
+    driveLevelAtt  = std::make_unique<SliderAttachment> (proc.apvts, "driveLevel",  driveLevel);
+    vibeRateAtt    = std::make_unique<SliderAttachment> (proc.apvts, "vibeRate",    vibeRate);
+    vibeDepthAtt   = std::make_unique<SliderAttachment> (proc.apvts, "vibeDepth",   vibeDepth);
+    delayTimeAtt   = std::make_unique<SliderAttachment> (proc.apvts, "delayTime",   delayTime);
+    delayRegenAtt  = std::make_unique<SliderAttachment> (proc.apvts, "delayRegen",  delayRegen);
+    delayMixAtt    = std::make_unique<SliderAttachment> (proc.apvts, "delayMix",    delayMix);
+    reverbMixAtt   = std::make_unique<SliderAttachment> (proc.apvts, "reverbMix",   reverbMix);
+
+    tunerReadout.setJustificationType (juce::Justification::centred);
+    tunerReadout.setColour (juce::Label::textColourId, juce::Colour (0xfff6e9c8));
+    tunerReadout.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
+    tunerReadout.setText ("--", juce::dontSendNotification);
+    addAndMakeVisible (tunerReadout);
+}
+
+void FxDrawerPanel::setupMiniSlider (juce::Slider& s, const juce::String& suffix)
+{
+    s.setSliderStyle (juce::Slider::LinearHorizontal);
+    s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 54, 18);
+    s.setTextValueSuffix (suffix);
+    addAndMakeVisible (s);
+}
+
+void FxDrawerPanel::refreshTunerText (float hz)
+{
+    if (!proc.apvts.getRawParameterValue ("tunerOn")->load())
+    {
+        tunerReadout.setText ("OFF", juce::dontSendNotification);
+        return;
+    }
+    tunerReadout.setText (freqToNoteText (hz), juce::dontSendNotification);
+}
+
+void FxDrawerPanel::paint (juce::Graphics& g)
+{
+    g.fillAll (juce::Colour (0xee1b1612));
+    g.setColour (juce::Colour (0xffd9c48a));
+    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 8.0f, 1.5f);
+}
+
+void FxDrawerPanel::resized()
+{
+    auto area = getLocalBounds().reduced (12);
+    const int rowH = 38;
+
+    auto layoutRow = [&] (juce::ToggleButton& btn, std::initializer_list<juce::Slider*> sliders)
+    {
+        auto row = area.removeFromTop (rowH);
+        btn.setBounds (row.removeFromLeft (120).reduced (2, 6));
+        int count = (int) sliders.size();
+        if (count > 0)
+        {
+            int w = row.getWidth() / count;
+            for (auto* sl : sliders)
+                sl->setBounds (row.removeFromLeft (w).reduced (4, 8));
+        }
+    };
+
+    auto tunerRow = area.removeFromTop (rowH);
+    tunerBtn.setBounds (tunerRow.removeFromLeft (120).reduced (2, 6));
+    tunerReadout.setBounds (tunerRow.reduced (4, 4));
+
+    layoutRow (driveBtn,  { &driveGain, &driveLevel });
+    layoutRow (vibeBtn,   { &vibeRate, &vibeDepth });
+    layoutRow (delayBtn,  { &delayTime, &delayRegen, &delayMix });
+    layoutRow (reverbBtn, { &reverbMix });
+}
+
+//==============================================================================
 Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
-    : AudioProcessorEditor (&p), proc (p)
+    : AudioProcessorEditor (&p), proc (p), fxPanel (p)
 {
     setupKnob (input);
     setupKnob (volume);
@@ -89,22 +196,62 @@ Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
     cab.setLookAndFeel (&laf);
     addAndMakeVisible (cab);
 
+    cabIRBox.addItem ("1x8\" Lap Steel (Champ)", 1);
+    cabIRBox.addItem ("1x8\" Ceramic Low-Eff",   2);
+    cabIRBox.addItem ("1x10\" Studio",           3);
+    cabIRBox.addItem ("Custom WAV IR",           4);
+    addAndMakeVisible (cabIRBox);
+
+    loadIRBtn.onClick = [this] { chooseIRFile(); };
+    addAndMakeVisible (loadIRBtn);
+
+    fxMenuBtn.setClickingTogglesState (true);
+    fxMenuBtn.onClick = [this] { fxPanel.setVisible (fxMenuBtn.getToggleState()); };
+    addAndMakeVisible (fxMenuBtn);
+
+    fxPanel.setVisible (false);
+    addChildComponent (fxPanel);
+
     inputAtt  = std::make_unique<SliderAttachment> (proc.apvts, "input",  input);
     volumeAtt = std::make_unique<SliderAttachment> (proc.apvts, "volume", volume);
     sagAtt    = std::make_unique<SliderAttachment> (proc.apvts, "sag",    sag);
     masterAtt = std::make_unique<SliderAttachment> (proc.apvts, "master", master);
     cabAtt    = std::make_unique<ButtonAttachment> (proc.apvts, "cab",    cab);
+    cabIRAtt  = std::make_unique<ComboAttachment>  (proc.apvts, "cabIR",  cabIRBox);
 
     setSize (560, 500);
+    startTimerHz (20);
 }
 
 Chicago9Editor::~Chicago9Editor()
 {
+    stopTimer();
     input.setLookAndFeel (nullptr);
     volume.setLookAndFeel (nullptr);
     sag.setLookAndFeel (nullptr);
     master.setLookAndFeel (nullptr);
     cab.setLookAndFeel (nullptr);
+}
+
+void Chicago9Editor::chooseIRFile()
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Choisir une IR (.wav)", juce::File{}, "*.wav");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& fc)
+        {
+            const auto file = fc.getResult();
+            if (file.existsAsFile())
+            {
+                proc.loadCustomImpulseResponse (file);
+                cabIRBox.setSelectedId (4, juce::sendNotificationSync);
+            }
+        });
+}
+
+void Chicago9Editor::timerCallback()
+{
+    if (fxPanel.isVisible())
+        fxPanel.refreshTunerText (proc.getDetectedPitchHz());
 }
 
 void Chicago9Editor::setupKnob (juce::Slider& s)
@@ -120,6 +267,10 @@ void Chicago9Editor::setupKnob (juce::Slider& s)
 
 void Chicago9Editor::resized()
 {
+    cabIRBox.setBounds (40, 14, 190, 26);
+    loadIRBtn.setBounds (236, 14, 76, 26);
+    fxMenuBtn.setBounds (416, 14, 104, 26);
+
     const auto panel = juce::Rectangle<int> (40, 372, 480, 108).reduced (10, 8);
     const int colW = panel.getWidth() / 5;
 
@@ -129,19 +280,18 @@ void Chicago9Editor::resized()
         const juce::Rectangle<int> col (panel.getX() + i * colW, panel.getY(), colW, 64);
         items[i]->setBounds (col.withSizeKeepingCentre (64, 64));
     }
+
+    fxPanel.setBounds (56, 72, 448, 264);
 }
 
-//==============================================================================
 void Chicago9Editor::paint (juce::Graphics& g)
 {
-    // Fond sombre pour faire ressortir l'ampli
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a332c), 0.0f, 0.0f,
                                              juce::Colour (0xff1d1915), 0.0f, (float) getHeight(), false));
     g.fillAll();
 
     const auto body = juce::Rectangle<float> (40.0f, 56.0f, 480.0f, 296.0f);
 
-    // Poignée
     juce::Path handle;
     handle.startNewSubPath (200.0f, 54.0f);
     handle.quadraticTo (280.0f, 0.0f, 360.0f, 54.0f);
@@ -155,7 +305,6 @@ void Chicago9Editor::paint (juce::Graphics& g)
     g.fillRoundedRectangle (188.0f, 49.0f, 24.0f, 8.0f, 2.0f);
     g.fillRoundedRectangle (348.0f, 49.0f, 24.0f, 8.0f, 2.0f);
 
-    // Ombre et caisse recouverte de toile crème
     g.setColour (juce::Colours::black.withAlpha (0.4f));
     g.fillRoundedRectangle (body.translated (0.0f, 6.0f).expanded (2.0f), 24.0f);
 
@@ -169,14 +318,12 @@ void Chicago9Editor::paint (juce::Graphics& g)
         g.saveState();
         g.reduceClipRegion (clip, juce::AffineTransform());
 
-        // Trame de la toile
         g.setColour (juce::Colour (0xff6b5428).withAlpha (0.05f));
         for (float yy = body.getY(); yy < body.getBottom(); yy += 3.0f)
             g.drawHorizontalLine ((int) yy, body.getX(), body.getRight());
         for (float xx = body.getX(); xx < body.getRight(); xx += 3.0f)
             g.drawVerticalLine ((int) xx, body.getY(), body.getBottom());
 
-        // Vieillissement : bords plus sombres
         g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, body.getCentreX(), body.getCentreY(),
                                                  juce::Colour (0xff5a4520).withAlpha (0.28f), body.getX(), body.getY(), true));
         g.fillRect (body);
@@ -188,7 +335,6 @@ void Chicago9Editor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.25f));
     g.drawRoundedRectangle (body.reduced (5.0f), 18.0f, 1.0f);
 
-    // Plaque rouge-corail
     const auto plate = juce::Rectangle<float> (body.getCentreX() - 120.0f, body.getY() + 22.0f, 240.0f, 236.0f);
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xffcb5a42), 0.0f, plate.getY(),
                                              juce::Colour (0xffa8402d), 0.0f, plate.getBottom(), false));
@@ -198,7 +344,6 @@ void Chicago9Editor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.18f));
     g.drawRoundedRectangle (plate.reduced (3.0f), 10.0f, 1.0f);
 
-    // Grilles en tissu + fentes verticales
     auto drawGrille = [&] (juce::Rectangle<float> r)
     {
         g.setColour (juce::Colour (0xffe6d3a0));
@@ -207,14 +352,12 @@ void Chicago9Editor::paint (juce::Graphics& g)
         g.saveState();
         g.reduceClipRegion (r.toNearestInt());
 
-        // Cône du haut-parleur qu'on devine derrière le tissu
         const auto spk = juce::Rectangle<float> (190.0f, 190.0f).withCentre ({ plate.getCentreX(), r.getCentreY() });
         g.setColour (juce::Colours::black.withAlpha (0.09f));
         g.fillEllipse (spk);
         g.setColour (juce::Colours::black.withAlpha (0.28f));
         g.drawEllipse (spk, 2.0f);
 
-        // Quadrillage du tissu
         g.setColour (juce::Colour (0xff6b5428).withAlpha (0.16f));
         for (float k = -r.getHeight(); k < r.getWidth(); k += 4.0f)
         {
@@ -241,7 +384,6 @@ void Chicago9Editor::paint (juce::Graphics& g)
         g.drawRoundedRectangle (slot, 4.0f, 1.5f);
     }
 
-    // Plaquette du nom
     const auto np = juce::Rectangle<float> (plate.getX() + 16.0f, plate.getBottom() - 50.0f, plate.getWidth() - 32.0f, 34.0f);
     g.setColour (juce::Colour (0xfff0e2b8));
     g.fillRoundedRectangle (np, 3.0f);
@@ -254,7 +396,6 @@ void Chicago9Editor::paint (juce::Graphics& g)
     g.setFont (juce::Font (juce::FontOptions ("Segoe Script", 22.0f, juce::Font::bold)));
     g.drawText ("GitSun", np.toNearestInt(), juce::Justification::centred);
 
-    // Vis aux coins de la plaque
     g.setColour (juce::Colour (0xff8c8a84));
     for (auto p : { juce::Point<float> (plate.getX() + 7.0f, plate.getY() + 7.0f),
                     juce::Point<float> (plate.getRight() - 7.0f, plate.getY() + 7.0f),
@@ -262,13 +403,11 @@ void Chicago9Editor::paint (juce::Graphics& g)
                     juce::Point<float> (plate.getRight() - 7.0f, plate.getBottom() - 7.0f) })
         g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre (p));
 
-    // Nom du modèle sous la plaque
     g.setColour (juce::Colour (0xff7a6334));
     g.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
     g.drawText ("C H I C A G O   9", juce::Rectangle<int> ((int) body.getX(), (int) plate.getBottom() + 6, (int) body.getWidth(), 22),
                 juce::Justification::centred);
 
-    // Panneau de commandes noir (comme au dos de l'ampli)
     const auto cp = juce::Rectangle<float> (40.0f, 372.0f, 480.0f, 108.0f);
     g.setColour (juce::Colours::black.withAlpha (0.4f));
     g.fillRoundedRectangle (cp.translated (0.0f, 4.0f), 8.0f);
@@ -280,7 +419,6 @@ void Chicago9Editor::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff2e2a24));
     g.drawRoundedRectangle (cp.reduced (4.0f), 6.0f, 1.0f);
 
-    // Légendes
     g.setColour (juce::Colour (0xffd9c48a));
     g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
     auto label = [&] (juce::Component& comp, const juce::String& txt)
