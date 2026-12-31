@@ -7,7 +7,6 @@
 #include <cmath>
 #include <vector>
 
-// Filtre biquad (formules RBJ). L'état est en double pour rester stable à basse fréquence.
 struct Biquad
 {
     double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
@@ -68,15 +67,10 @@ private:
 
 struct Channel
 {
-    // Partie "ampli" (suréchantillonnée)
     Biquad coupHP1, plateLP1, coupHP2, plateLP2, interHP, interLP, outHP, outLP;
-    // DOD 250 (pré-ampli)
     Biquad dodHP, dodLP;
-    // Univibe (4 étages all-pass)
     std::array<Biquad, 4> vibeAP;
-    // Voicing / IR HP
     Biquad spkHP, spkPeak1, spkPeak2, spkLP1, spkLP2;
-    // Carbon Copy (filtre sombre dans la boucle)
     Biquad delayLP;
 
     float sagEnv = 0.0f;
@@ -126,6 +120,7 @@ public:
     void loadCustomImpulseResponse (const juce::File& wavFile);
     juce::String getCustomIRName() const { return customIRName; }
     float getDetectedPitchHz() const noexcept { return detectedPitchHz.load (std::memory_order_relaxed); }
+    float getTunerLevel() const noexcept { return tunerLevel.load (std::memory_order_relaxed); }
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -133,16 +128,14 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     float tubeChain (Channel& c, float x, float inGain, float volLin, float sag) noexcept;
     void updateCabinetFilters (int irChoice);
-    void updateTuner (const float* monoData, int numSamples);
+    void updateTuner (const float* leftData, const float* rightData, int numChannels, int numSamples);
 
-    // Paramètres existants
     std::atomic<float>* inputParam  = nullptr;
     std::atomic<float>* volumeParam = nullptr;
     std::atomic<float>* sagParam    = nullptr;
     std::atomic<float>* masterParam = nullptr;
     std::atomic<float>* cabParam    = nullptr;
 
-    // IR & Effets
     std::atomic<float>* cabIRParam      = nullptr;
     std::atomic<float>* tunerOnParam    = nullptr;
     std::atomic<float>* driveOnParam    = nullptr;
@@ -172,11 +165,14 @@ private:
     juce::dsp::Reverb springReverb;
     juce::dsp::Reverb::Parameters reverbParams;
 
-    // Tuner (autocorrélation légère)
+    // Accordeur guitare (YIN / NSDF-like autocorrelation avec filtre passe-bas)
+    Biquad tunerLP;
     std::vector<float> tunerRing;
+    std::vector<float> tunerFrame;
     int tunerWritePos = 0;
     int tunerSampleCounter = 0;
     std::atomic<float> detectedPitchHz { 0.0f };
+    std::atomic<float> tunerLevel { 0.0f };
 
     double currentSampleRate = 44100.0;
     float vibePhase = 0.0f;

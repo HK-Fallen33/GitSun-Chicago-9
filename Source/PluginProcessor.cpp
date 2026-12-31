@@ -66,28 +66,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout Chicago9Processor::createLay
     layout.add (std::make_unique<juce::AudioParameterBool> (
         PID { "cab", 1 }, "Cab Sim", true));
 
-    // IR principal : 1x8" Lap Steel (Champ Alnico) avec coupe sub + mordant studio
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         PID { "cabIR", 1 }, "Cabinet IR",
         juce::StringArray { "1x8\" Lap Steel (Champ)", "1x8\" Ceramic Low-Eff", "1x10\" Studio", "Custom WAV IR" },
         0));
 
-    // Menu Effets & Tuner
+    // Noms simplifies : Drive, Vibe, Delay, Reverb + Tuner
     layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "tunerOn", 1 }, "Tuner", false));
-    layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "driveOn", 1 }, "DOD 250", false));
+    layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "driveOn", 1 }, "Drive", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "driveGain", 1 }, "Drive Gain", 0.0f, 1.0f, 0.45f));
     layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "driveLevel", 1 }, "Drive Level", 0.0f, 1.0f, 0.65f));
 
-    layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "vibeOn", 1 }, "Univibe", false));
+    layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "vibeOn", 1 }, "Vibe", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "vibeRate", 1 }, "Vibe Rate", 0.2f, 8.0f, 1.7f));
     layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "vibeDepth", 1 }, "Vibe Depth", 0.0f, 1.0f, 0.65f));
 
-    layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "delayOn", 1 }, "Carbon Copy", false));
-    layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "delayTime", 1 }, "Delay ms", 30.0f, 650.0f, 340.0f));
+    layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "delayOn", 1 }, "Delay", false));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "delayTime", 1 }, "Delay Time", 30.0f, 650.0f, 340.0f));
     layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "delayRegen", 1 }, "Delay Regen", 0.0f, 0.88f, 0.38f));
     layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "delayMix", 1 }, "Delay Mix", 0.0f, 1.0f, 0.28f));
 
-    layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "reverbOn", 1 }, "Spring Reverb", false));
+    layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "reverbOn", 1 }, "Reverb", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "reverbMix", 1 }, "Reverb Mix", 0.0f, 1.0f, 0.22f));
 
     return layout;
@@ -112,11 +111,11 @@ void Chicago9Processor::updateCabinetFilters (int irChoice)
 
     double hpFreq = 125.0, p1Freq = 160.0, p1Gain = 2.0, p2Freq = 2850.0, p2Gain = 5.5, lpFreq = 5100.0;
 
-    if (irChoice == 1) // 1x8" Céramique peu efficient : encore plus sec et nasillard
+    if (irChoice == 1)
     {
         hpFreq = 140.0; p1Freq = 220.0; p1Gain = 1.0; p2Freq = 3200.0; p2Gain = 6.5; lpFreq = 4600.0;
     }
-    else if (irChoice == 2) // 1x10" Studio : un peu plus de corps
+    else if (irChoice == 2)
     {
         hpFreq = 95.0;  p1Freq = 135.0; p1Gain = 3.0; p2Freq = 2500.0; p2Gain = 4.0; lpFreq = 5600.0;
     }
@@ -147,9 +146,17 @@ void Chicago9Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
     delayBuffer.setSize (2, (int) (sampleRate * 1.2), false, true, true);
     delayWritePos = 0;
 
-    tunerRing.assign ((size_t) (sampleRate * 0.12), 0.0f);
+    // Accordeur : ~200 ms de tampon pour capturer le Mi grave (82 Hz) proprement
+    const int ringLen = std::max (2048, (int) (sampleRate * 0.20));
+    tunerRing.assign ((size_t) ringLen, 0.0f);
+    tunerFrame.assign ((size_t) (ringLen / 2), 0.0f);
     tunerWritePos = 0;
     tunerSampleCounter = 0;
+    tunerLP.reset();
+    tunerLP.setLowPass (sampleRate, 1100.0, 0.7071);
+    detectedPitchHz.store (0.0f, std::memory_order_relaxed);
+    tunerLevel.store (0.0f, std::memory_order_relaxed);
+
     vibePhase = 0.0f;
 
     const double fsOS = sampleRate * 4.0;
@@ -188,60 +195,120 @@ bool Chicago9Processor::isBusesLayoutSupported (const BusesLayout& layouts) cons
         && layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
-void Chicago9Processor::updateTuner (const float* monoData, int numSamples)
+void Chicago9Processor::updateTuner (const float* leftData, const float* rightData, int numChannels, int numSamples)
 {
-    if (tunerRing.empty())
+    if (tunerRing.size() < 256 || tunerFrame.empty())
         return;
 
     const int ringSize = (int) tunerRing.size();
+    double sumSq = 0.0;
+
     for (int i = 0; i < numSamples; ++i)
     {
-        tunerRing[(size_t) tunerWritePos] = monoData[i];
+        float mono = leftData[i];
+        if (numChannels > 1 && rightData != nullptr)
+            mono = 0.5f * (mono + rightData[i]);
+
+        sumSq += (double) mono * (double) mono;
+        const float filtered = tunerLP.process (mono);
+        tunerRing[(size_t) tunerWritePos] = filtered;
         tunerWritePos = (tunerWritePos + 1) % ringSize;
         ++tunerSampleCounter;
     }
 
-    if (tunerSampleCounter < (int) (currentSampleRate * 0.06))
+    const float rms = (float) std::sqrt (sumSq / (double) std::max (1, numSamples));
+    tunerLevel.store (rms, std::memory_order_relaxed);
+
+    if (tunerSampleCounter < (int) (currentSampleRate * 0.04))
         return;
     tunerSampleCounter = 0;
 
-    const int minLag = std::max (2, (int) (currentSampleRate / 1000.0));
-    const int maxLag = std::min (ringSize / 2, (int) (currentSampleRate / 65.0));
-    if (maxLag <= minLag)
+    if (rms < 0.002f)
+    {
+        detectedPitchHz.store (0.0f, std::memory_order_relaxed);
+        return;
+    }
+
+    const int halfLen = (int) tunerFrame.size();
+    for (int i = 0; i < halfLen; ++i)
+    {
+        const int idx = (tunerWritePos - halfLen + i + ringSize) % ringSize;
+        tunerFrame[(size_t) i] = tunerRing[(size_t) idx];
+    }
+
+    // YIN simplifié (différence cumulée normalisée + interpolation parabolique)
+    const int minTau = std::max (2, (int) (currentSampleRate / 1200.0));
+    const int maxTau = std::min (halfLen - 2, (int) (currentSampleRate / 60.0));
+    if (maxTau <= minTau + 2)
         return;
 
-    float bestCorr = 0.0f;
-    int bestLag = -1;
-
-    for (int lag = minLag; lag < maxLag; ++lag)
+    std::vector<float> diff ((size_t) maxTau + 1, 0.0f);
+    for (int tau = 1; tau <= maxTau; ++tau)
     {
-        float sum = 0.0f;
-        float e1 = 0.0f;
-        float e2 = 0.0f;
-        const int limit = ringSize - lag;
-
-        for (int i = 0; i < limit; i += 2)
+        double delta = 0.0;
+        for (int j = 0; j < halfLen - tau; ++j)
         {
-            const int idx1 = (tunerWritePos + i) % ringSize;
-            const int idx2 = (tunerWritePos + i + lag) % ringSize;
-            const float a = tunerRing[(size_t) idx1];
-            const float b = tunerRing[(size_t) idx2];
-            sum += a * b;
-            e1 += a * a;
-            e2 += b * b;
+            const float d = tunerFrame[(size_t) j] - tunerFrame[(size_t) (j + tau)];
+            delta += (double) d * (double) d;
         }
+        diff[(size_t) tau] = (float) delta;
+    }
 
-        const float denom = std::sqrt (e1 * e2) + 1.0e-9f;
-        const float corr = sum / denom;
-        if (corr > bestCorr)
+    std::vector<float> cmnd ((size_t) maxTau + 1, 1.0f);
+    double runningSum = 0.0;
+    for (int tau = 1; tau <= maxTau; ++tau)
+    {
+        runningSum += diff[(size_t) tau];
+        cmnd[(size_t) tau] = (runningSum > 1.0e-12)
+            ? (diff[(size_t) tau] * (float) tau) / (float) runningSum
+            : 1.0f;
+    }
+
+    int tauEstimate = -1;
+    const float threshold = 0.18f;
+    for (int tau = minTau; tau < maxTau; ++tau)
+    {
+        if (cmnd[(size_t) tau] < threshold)
         {
-            bestCorr = corr;
-            bestLag = lag;
+            while (tau + 1 < maxTau && cmnd[(size_t) (tau + 1)] < cmnd[(size_t) tau])
+                ++tau;
+            tauEstimate = tau;
+            break;
         }
     }
 
-    if (bestLag > 0 && bestCorr > 0.72f)
-        detectedPitchHz.store ((float) (currentSampleRate / (double) bestLag), std::memory_order_relaxed);
+    if (tauEstimate == -1)
+    {
+        float bestVal = 1.0e9f;
+        for (int tau = minTau; tau < maxTau; ++tau)
+        {
+            if (cmnd[(size_t) tau] < bestVal)
+            {
+                bestVal = cmnd[(size_t) tau];
+                tauEstimate = tau;
+            }
+        }
+        if (bestVal > 0.45f)
+        {
+            detectedPitchHz.store (0.0f, std::memory_order_relaxed);
+            return;
+        }
+    }
+
+    float betterTau = (float) tauEstimate;
+    if (tauEstimate > minTau && tauEstimate < maxTau)
+    {
+        const float s0 = cmnd[(size_t) (tauEstimate - 1)];
+        const float s1 = cmnd[(size_t) tauEstimate];
+        const float s2 = cmnd[(size_t) (tauEstimate + 1)];
+        const float denom = 2.0f * (s0 - 2.0f * s1 + s2);
+        if (std::abs (denom) > 1.0e-9f)
+            betterTau += (s0 - s2) / denom;
+    }
+
+    const float hz = (betterTau > 0.0f) ? (float) (currentSampleRate / (double) betterTau) : 0.0f;
+    if (hz >= 65.0f && hz <= 1150.0f)
+        detectedPitchHz.store (hz, std::memory_order_relaxed);
     else
         detectedPitchHz.store (0.0f, std::memory_order_relaxed);
 }
@@ -277,14 +344,15 @@ void Chicago9Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     juce::ScopedNoDenormals noDenormals;
 
     const int numSamples = buffer.getNumSamples();
-    if (buffer.getNumChannels() < 2 || numSamples == 0)
+    const int numChannels = buffer.getNumChannels();
+    if (numChannels < 2 || numSamples == 0)
         return;
 
-    // Tuner en amont
+    // Accordeur en amont (fonctionne même si la guitare est jouée en direct)
     if (tunerOnParam->load() > 0.5f)
-        updateTuner (buffer.getReadPointer (0), numSamples);
+        updateTuner (buffer.getReadPointer (0), buffer.getReadPointer (1), numChannels, numSamples);
 
-    // 1. DOD 250 Drive (pré-ampli)
+    // 1. Drive (DOD 250 vintage)
     if (driveOnParam->load() > 0.5f)
     {
         const float driveGain  = 1.2f + driveGainParam->load() * 14.0f;
@@ -303,7 +371,7 @@ void Chicago9Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    // 2. Univibe (4 all-pass + throb LFO)
+    // 2. Vibe (Univibe)
     if (vibeOnParam->load() > 0.5f)
     {
         const float rate  = vibeRateParam->load();
@@ -391,7 +459,7 @@ void Chicago9Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    // 5. Carbon Copy Delay
+    // 5. Delay (Carbon Copy)
     if (delayOnParam->load() > 0.5f && delayBuffer.getNumSamples() > 1)
     {
         const int maxDelay = delayBuffer.getNumSamples() - 1;
@@ -420,7 +488,7 @@ void Chicago9Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    // 6. Spring Reverb
+    // 6. Reverb (Spring)
     if (reverbOnParam->load() > 0.5f)
     {
         const float mix = reverbMixParam->load();

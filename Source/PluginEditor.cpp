@@ -2,22 +2,27 @@
 
 namespace
 {
-    juce::String freqToNoteText (float hz)
+    struct TunerInfo
     {
-        if (hz <= 20.0f)
-            return "--";
+        juce::String note;
+        float cents = 0.0f;
+        bool valid = false;
+    };
+
+    TunerInfo analyzePitch (float hz, float rms)
+    {
+        if (rms < 0.002f || hz < 65.0f || hz > 1150.0f)
+            return {};
 
         const float midi = 69.0f + 12.0f * std::log2 (hz / 440.0f);
         const int nearest = (int) std::round (midi);
-        const float cents = (midi - (float) nearest) * 100.0f;
+        const float cents = juce::jlimit (-50.0f, 50.0f, (midi - (float) nearest) * 100.0f);
 
         static const char* notes[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         const int noteIdx = ((nearest % 12) + 12) % 12;
         const int octave = (nearest / 12) - 1;
 
-        const juce::String sign = cents >= 0.0f ? "+" : "";
-        return juce::String (notes[noteIdx]) + juce::String (octave)
-             + "  (" + sign + juce::String ((int) std::round (cents)) + "c)";
+        return { juce::String (notes[noteIdx]) + juce::String (octave), cents, true };
     }
 }
 
@@ -25,10 +30,10 @@ namespace
 void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPos, float startAngle, float endAngle, juce::Slider&)
 {
-    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (4.0f);
+    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (3.0f);
     const float r  = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
     const auto  c  = bounds.getCentre();
-    const float kr = r - 8.0f;
+    const float kr = r - 6.0f;
     const float angle = startAngle + sliderPos * (endAngle - startAngle);
 
     auto polar = [&] (float a, float rad)
@@ -39,16 +44,16 @@ void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
     g.setColour (juce::Colour (0xffd9c48a));
     for (int i = 0; i <= 10; ++i)
     {
-        const auto p = polar (startAngle + (float) i / 10.0f * (endAngle - startAngle), r - 1.5f);
-        const float d = (i % 5 == 0) ? 3.4f : 2.0f;
+        const auto p = polar (startAngle + (float) i / 10.0f * (endAngle - startAngle), r - 1.2f);
+        const float d = (i % 5 == 0) ? 2.8f : 1.8f;
         g.fillEllipse (juce::Rectangle<float> (d, d).withCentre (p));
     }
 
     g.setColour (juce::Colours::black.withAlpha (0.55f));
-    g.fillEllipse (juce::Rectangle<float> (kr * 2.0f + 4.0f, kr * 2.0f + 4.0f).withCentre (c.translated (1.5f, 2.5f)));
+    g.fillEllipse (juce::Rectangle<float> (kr * 2.0f + 3.0f, kr * 2.0f + 3.0f).withCentre (c.translated (1.2f, 2.0f)));
 
     g.setColour (juce::Colour (0xff4a3a22));
-    g.fillEllipse (juce::Rectangle<float> (kr * 2.0f + 3.0f, kr * 2.0f + 3.0f).withCentre (c));
+    g.fillEllipse (juce::Rectangle<float> (kr * 2.0f + 2.5f, kr * 2.0f + 2.5f).withCentre (c));
 
     juce::ColourGradient grad (juce::Colour (0xfff6e9c8), c.x - kr * 0.4f, c.y - kr * 0.5f,
                                juce::Colour (0xffb59a5a), c.x + kr * 0.8f, c.y + kr * 0.9f, true);
@@ -56,7 +61,7 @@ void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
     g.fillEllipse (juce::Rectangle<float> (kr * 2.0f, kr * 2.0f).withCentre (c));
 
     g.setColour (juce::Colour (0xff3a2a18));
-    g.drawLine (juce::Line<float> (polar (angle, kr * 0.2f), polar (angle, kr * 0.88f)), 3.2f);
+    g.drawLine (juce::Line<float> (polar (angle, kr * 0.2f), polar (angle, kr * 0.88f)), 2.6f);
 }
 
 void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& btn, bool, bool)
@@ -91,102 +96,288 @@ void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& bt
 }
 
 //==============================================================================
-FxDrawerPanel::FxDrawerPanel (Chicago9Processor& p) : proc (p)
+VintagePedalModule::VintagePedalModule (Chicago9Processor& p, Kind k) : proc (p), kind (k)
 {
-    auto initToggle = [&] (juce::ToggleButton& b, const juce::String& paramId, std::unique_ptr<ButtonAttachment>& att)
+    bypassBtn.setClickingTogglesState (true);
+    addAndMakeVisible (bypassBtn);
+
+    auto initLabel = [&] (juce::Label& l, const juce::String& text)
     {
-        b.setClickingTogglesState (true);
-        addAndMakeVisible (b);
-        att = std::make_unique<ButtonAttachment> (proc.apvts, paramId, b);
+        l.setText (text, juce::dontSendNotification);
+        l.setJustificationType (juce::Justification::centred);
+        l.setFont (juce::Font (juce::FontOptions (8.5f, juce::Font::bold)));
+        l.setColour (juce::Label::textColourId, juce::Colour (0xff2b2116));
+        addAndMakeVisible (l);
     };
 
-    initToggle (tunerBtn,  "tunerOn",  tunerAtt);
-    initToggle (driveBtn,  "driveOn",  driveAtt);
-    initToggle (vibeBtn,   "vibeOn",   vibeAtt);
-    initToggle (delayBtn,  "delayOn",  delayAtt);
-    initToggle (reverbBtn, "reverbOn", reverbAtt);
-
-    setupMiniSlider (driveGain,  "");
-    setupMiniSlider (driveLevel, "");
-    setupMiniSlider (vibeRate,   " Hz");
-    setupMiniSlider (vibeDepth,  "");
-    setupMiniSlider (delayTime,  " ms");
-    setupMiniSlider (delayRegen, "");
-    setupMiniSlider (delayMix,   "");
-    setupMiniSlider (reverbMix,  "");
-
-    driveGainAtt   = std::make_unique<SliderAttachment> (proc.apvts, "driveGain",   driveGain);
-    driveLevelAtt  = std::make_unique<SliderAttachment> (proc.apvts, "driveLevel",  driveLevel);
-    vibeRateAtt    = std::make_unique<SliderAttachment> (proc.apvts, "vibeRate",    vibeRate);
-    vibeDepthAtt   = std::make_unique<SliderAttachment> (proc.apvts, "vibeDepth",   vibeDepth);
-    delayTimeAtt   = std::make_unique<SliderAttachment> (proc.apvts, "delayTime",   delayTime);
-    delayRegenAtt  = std::make_unique<SliderAttachment> (proc.apvts, "delayRegen",  delayRegen);
-    delayMixAtt    = std::make_unique<SliderAttachment> (proc.apvts, "delayMix",    delayMix);
-    reverbMixAtt   = std::make_unique<SliderAttachment> (proc.apvts, "reverbMix",   reverbMix);
-
-    tunerReadout.setJustificationType (juce::Justification::centred);
-    tunerReadout.setColour (juce::Label::textColourId, juce::Colour (0xfff6e9c8));
-    tunerReadout.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
-    tunerReadout.setText ("--", juce::dontSendNotification);
-    addAndMakeVisible (tunerReadout);
+    if (kind == Kind::Tuner)
+    {
+        bypassAtt = std::make_unique<ButtonAttachment> (proc.apvts, "tunerOn", bypassBtn);
+    }
+    else if (kind == Kind::Drive)
+    {
+        bypassAtt = std::make_unique<ButtonAttachment> (proc.apvts, "driveOn", bypassBtn);
+        configureMiniKnob (knob1); configureMiniKnob (knob2);
+        att1 = std::make_unique<SliderAttachment> (proc.apvts, "driveGain",  knob1);
+        att2 = std::make_unique<SliderAttachment> (proc.apvts, "driveLevel", knob2);
+        initLabel (label1, "GAIN"); initLabel (label2, "LEVEL");
+    }
+    else if (kind == Kind::Vibe)
+    {
+        bypassAtt = std::make_unique<ButtonAttachment> (proc.apvts, "vibeOn", bypassBtn);
+        configureMiniKnob (knob1); configureMiniKnob (knob2);
+        att1 = std::make_unique<SliderAttachment> (proc.apvts, "vibeRate",  knob1);
+        att2 = std::make_unique<SliderAttachment> (proc.apvts, "vibeDepth", knob2);
+        initLabel (label1, "RATE"); initLabel (label2, "DEPTH");
+    }
+    else if (kind == Kind::Delay)
+    {
+        bypassAtt = std::make_unique<ButtonAttachment> (proc.apvts, "delayOn", bypassBtn);
+        configureMiniKnob (knob1); configureMiniKnob (knob2); configureMiniKnob (knob3);
+        att1 = std::make_unique<SliderAttachment> (proc.apvts, "delayTime",  knob1);
+        att2 = std::make_unique<SliderAttachment> (proc.apvts, "delayRegen", knob2);
+        att3 = std::make_unique<SliderAttachment> (proc.apvts, "delayMix",   knob3);
+        initLabel (label1, "TIME"); initLabel (label2, "REGEN"); initLabel (label3, "MIX");
+    }
+    else if (kind == Kind::Reverb)
+    {
+        bypassAtt = std::make_unique<ButtonAttachment> (proc.apvts, "reverbOn", bypassBtn);
+        configureMiniKnob (knob1);
+        att1 = std::make_unique<SliderAttachment> (proc.apvts, "reverbMix", knob1);
+        initLabel (label1, "MIX");
+    }
 }
 
-void FxDrawerPanel::setupMiniSlider (juce::Slider& s, const juce::String& suffix)
+void VintagePedalModule::configureMiniKnob (juce::Slider& s)
 {
-    s.setSliderStyle (juce::Slider::LinearHorizontal);
-    s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 54, 18);
-    s.setTextValueSuffix (suffix);
+    s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    s.setRotaryParameters (juce::MathConstants<float>::pi * 1.2f,
+                           juce::MathConstants<float>::pi * 2.8f, true);
+    s.setPopupDisplayEnabled (true, true, this);
     addAndMakeVisible (s);
 }
 
-void FxDrawerPanel::refreshTunerText (float hz)
+void VintagePedalModule::setTunerState (float hz, float rms)
 {
-    if (!proc.apvts.getRawParameterValue ("tunerOn")->load())
+    tunerHz = hz;
+    tunerRms = rms;
+    if (kind == Kind::Tuner)
+        repaint();
+}
+
+void VintagePedalModule::drawWaveArtwork (juce::Graphics& g, juce::Rectangle<float> r, bool active) const
+{
+    g.setColour (active ? juce::Colour (0xff3a2614) : juce::Colour (0xff7c6e58));
+    juce::Path p;
+
+    if (kind == Kind::Tuner)
     {
-        tunerReadout.setText ("OFF", juce::dontSendNotification);
+        const bool on = bypassBtn.getToggleState();
+        const auto info = on ? analyzePitch (tunerHz, tunerRms) : TunerInfo{};
+
+        // Cadran accordeur vintage style galvanomètre années 40/50
+        g.setColour (juce::Colour (0xff1f1913));
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (juce::Colour (0xffb69b61));
+        g.drawRoundedRectangle (r, 4.0f, 1.2f);
+
+        // Graduation centrale
+        const float cx = r.getCentreX();
+        const float topY = r.getY() + 8.0f;
+        const float botY = r.getBottom() - 24.0f;
+        g.setColour (juce::Colour (0xff8a7750));
+        for (int i = -4; i <= 4; ++i)
+        {
+            const float x = cx + (float) i * (r.getWidth() * 0.09f);
+            g.drawLine (x, topY + 6.0f, x, topY + ((i == 0) ? 18.0f : 12.0f), (i == 0) ? 2.0f : 1.0f);
+        }
+
+        // Aiguille
+        float needleX = cx;
+        juce::Colour needleCol (0xff6e6556);
+        if (info.valid)
+        {
+            needleX = cx + (info.cents / 50.0f) * (r.getWidth() * 0.40f);
+            needleCol = (std::abs (info.cents) <= 4.0f) ? juce::Colour (0xff6fe08a) : juce::Colour (0xffff8552);
+        }
+        g.setColour (needleCol);
+        g.drawLine (cx, botY, needleX, topY + 4.0f, 2.2f);
+
+        // Note + Hz
+        g.setColour (juce::Colour (0xfff3e4be));
+        g.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
+        g.drawText (info.valid ? info.note : (on ? "--" : "OFF"),
+                    juce::Rectangle<int> ((int) r.getX(), (int) (r.getBottom() - 24.0f), (int) r.getWidth(), 16),
+                    juce::Justification::centred);
+
+        g.setColour (juce::Colour (0xffc9b27a));
+        g.setFont (juce::Font (juce::FontOptions (8.5f, juce::Font::plain)));
+        const juce::String hzTxt = info.valid ? (juce::String (tunerHz, 1) + " Hz") : "GUITAR";
+        g.drawText (hzTxt, juce::Rectangle<int> ((int) r.getX(), (int) (r.getBottom() - 11.0f), (int) r.getWidth(), 11),
+                    juce::Justification::centred);
         return;
     }
-    tunerReadout.setText (freqToNoteText (hz), juce::dontSendNotification);
-}
 
-void FxDrawerPanel::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xee1b1612));
-    g.setColour (juce::Colour (0xffd9c48a));
-    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 8.0f, 1.5f);
-}
+    const float w = r.getWidth();
+    const float h = r.getHeight();
+    const float cy = r.getCentreY();
+    const int steps = 48;
 
-void FxDrawerPanel::resized()
-{
-    auto area = getLocalBounds().reduced (12);
-    const int rowH = 38;
-
-    auto layoutRow = [&] (juce::ToggleButton& btn, std::initializer_list<juce::Slider*> sliders)
+    for (int i = 0; i <= steps; ++i)
     {
-        auto row = area.removeFromTop (rowH);
-        btn.setBounds (row.removeFromLeft (120).reduced (2, 6));
-        int count = (int) sliders.size();
-        if (count > 0)
+        const float t = (float) i / (float) steps;
+        const float x = r.getX() + t * w;
+        float y = cy;
+
+        if (kind == Kind::Drive)
         {
-            int w = row.getWidth() / count;
-            for (auto* sl : sliders)
-                sl->setBounds (row.removeFromLeft (w).reduced (4, 8));
+            const float s = std::sin (t * juce::MathConstants<float>::twoPi * 3.0f);
+            y = cy - juce::jlimit (-0.75f, 0.75f, s * 2.2f) * (h * 0.38f);
         }
-    };
+        else if (kind == Kind::Vibe)
+        {
+            const float env = 0.55f + 0.45f * std::sin (t * juce::MathConstants<float>::twoPi * 1.5f);
+            y = cy - std::sin (t * juce::MathConstants<float>::twoPi * 4.0f) * env * (h * 0.38f);
+        }
+        else if (kind == Kind::Delay)
+        {
+            const float decay = std::exp (-t * 2.1f);
+            y = cy - std::sin (t * juce::MathConstants<float>::twoPi * 5.0f) * decay * (h * 0.42f);
+        }
+        else if (kind == Kind::Reverb)
+        {
+            const float env = std::sin (t * juce::MathConstants<float>::pi);
+            y = cy - std::sin (t * juce::MathConstants<float>::twoPi * 6.5f) * env * (h * 0.36f);
+        }
 
-    auto tunerRow = area.removeFromTop (rowH);
-    tunerBtn.setBounds (tunerRow.removeFromLeft (120).reduced (2, 6));
-    tunerReadout.setBounds (tunerRow.reduced (4, 4));
+        if (i == 0) p.startNewSubPath (x, y);
+        else       p.lineTo (x, y);
+    }
 
-    layoutRow (driveBtn,  { &driveGain, &driveLevel });
-    layoutRow (vibeBtn,   { &vibeRate, &vibeDepth });
-    layoutRow (delayBtn,  { &delayTime, &delayRegen, &delayMix });
-    layoutRow (reverbBtn, { &reverbMix });
+    g.strokePath (p, juce::PathStrokeType (active ? 2.4f : 1.6f));
+}
+
+void VintagePedalModule::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (2.0f);
+    const bool active = bypassBtn.getToggleState();
+
+    juce::ColourGradient plateGrad (
+        active ? juce::Colour (0xffe8d6a8) : juce::Colour (0xffb9aa89),
+        0.0f, bounds.getY(),
+        active ? juce::Colour (0xffb99a5d) : juce::Colour (0xff82755d),
+        0.0f, bounds.getBottom(), false);
+    g.setGradientFill (plateGrad);
+    g.fillRoundedRectangle (bounds, 5.0f);
+
+    g.setColour (active ? juce::Colour (0xff5c431f) : juce::Colour (0xff3a3228));
+    g.drawRoundedRectangle (bounds, 5.0f, 1.5f);
+
+    g.setColour (juce::Colour (0xff5b5142));
+    for (auto pt : { bounds.getTopLeft().translated (5.0f, 5.0f),
+                     bounds.getTopRight().translated (-5.0f, 5.0f),
+                     bounds.getBottomLeft().translated (5.0f, -5.0f),
+                     bounds.getBottomRight().translated (-5.0f, -5.0f) })
+        g.fillEllipse (juce::Rectangle<float> (3.5f, 3.5f).withCentre (pt));
+
+    const auto artRect = juce::Rectangle<float> (bounds.getX() + 7.0f, bounds.getY() + 76.0f,
+                                                 bounds.getWidth() - 14.0f, 82.0f);
+    drawWaveArtwork (g, artRect, active);
+
+    juce::String title = "TUNER";
+    if (kind == Kind::Drive)  title = "DRIVE";
+    if (kind == Kind::Vibe)   title = "VIBE";
+    if (kind == Kind::Delay)  title = "DELAY";
+    if (kind == Kind::Reverb) title = "REVERB";
+
+    g.setColour (juce::Colour (0xff23190f));
+    g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
+    g.drawText (title, juce::Rectangle<int> ((int) bounds.getX(), (int) (bounds.getBottom() - 48.0f),
+                                            (int) bounds.getWidth(), 18),
+                juce::Justification::centred);
+
+    const auto led = juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ bounds.getCentreX(), bounds.getBottom() - 14.0f });
+    if (active)
+    {
+        g.setColour (juce::Colour (0x66ff6338));
+        g.fillEllipse (led.expanded (4.0f));
+    }
+    g.setColour (active ? juce::Colour (0xffff5b36) : juce::Colour (0xff493e33));
+    g.fillEllipse (led);
+    g.setColour (juce::Colour (0xff2c241b));
+    g.drawEllipse (led, 1.0f);
+}
+
+void VintagePedalModule::resized()
+{
+    auto area = getLocalBounds().reduced (6, 8);
+    auto top = area.removeFromTop (64);
+
+    if (kind == Kind::Drive || kind == Kind::Vibe)
+    {
+        const int w = top.getWidth() / 2;
+        auto k1 = top.removeFromLeft (w);
+        auto k2 = top;
+        label1.setBounds (k1.removeFromTop (14)); knob1.setBounds (k1.withSizeKeepingCentre (42, 42));
+        label2.setBounds (k2.removeFromTop (14)); knob2.setBounds (k2.withSizeKeepingCentre (42, 42));
+    }
+    else if (kind == Kind::Delay)
+    {
+        const int w = top.getWidth() / 3;
+        auto k1 = top.removeFromLeft (w);
+        auto k2 = top.removeFromLeft (w);
+        auto k3 = top;
+        label1.setBounds (k1.removeFromTop (14)); knob1.setBounds (k1.withSizeKeepingCentre (36, 36));
+        label2.setBounds (k2.removeFromTop (14)); knob2.setBounds (k2.withSizeKeepingCentre (36, 36));
+        label3.setBounds (k3.removeFromTop (14)); knob3.setBounds (k3.withSizeKeepingCentre (36, 36));
+    }
+    else if (kind == Kind::Reverb)
+    {
+        label1.setBounds (top.removeFromTop (14));
+        knob1.setBounds (top.withSizeKeepingCentre (44, 44));
+    }
+
+    bypassBtn.setBounds (getLocalBounds().getWidth() / 2 - 24, getHeight() - 28, 48, 24);
+    bypassBtn.setAlpha (0.0f);
+}
+
+//==============================================================================
+FxRackDrawer::FxRackDrawer (Chicago9Processor& p)
+    : tunerMod  (p, VintagePedalModule::Kind::Tuner),
+      driveMod  (p, VintagePedalModule::Kind::Drive),
+      vibeMod   (p, VintagePedalModule::Kind::Vibe),
+      delayMod  (p, VintagePedalModule::Kind::Delay),
+      reverbMod (p, VintagePedalModule::Kind::Reverb)
+{
+    for (auto* m : { &tunerMod, &driveMod, &vibeMod, &delayMod, &reverbMod })
+        addAndMakeVisible (m);
+}
+
+void FxRackDrawer::updateTuner (float hz, float rms)
+{
+    tunerMod.setTunerState (hz, rms);
+}
+
+void FxRackDrawer::paint (juce::Graphics& g)
+{
+    g.fillAll (juce::Colour (0xf217120d));
+    g.setColour (juce::Colour (0xffd9c48a));
+    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 1.5f);
+}
+
+void FxRackDrawer::resized()
+{
+    auto area = getLocalBounds().reduced (8);
+    const int n = 5;
+    const int w = area.getWidth() / n;
+    for (auto* m : { &tunerMod, &driveMod, &vibeMod, &delayMod, &reverbMod })
+        m->setBounds (area.removeFromLeft (w));
 }
 
 //==============================================================================
 Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
-    : AudioProcessorEditor (&p), proc (p), fxPanel (p)
+    : AudioProcessorEditor (&p), proc (p), fxDrawer (p)
 {
     setupKnob (input);
     setupKnob (volume);
@@ -206,11 +397,11 @@ Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
     addAndMakeVisible (loadIRBtn);
 
     fxMenuBtn.setClickingTogglesState (true);
-    fxMenuBtn.onClick = [this] { fxPanel.setVisible (fxMenuBtn.getToggleState()); };
+    fxMenuBtn.onClick = [this] { fxDrawer.setVisible (fxMenuBtn.getToggleState()); };
     addAndMakeVisible (fxMenuBtn);
 
-    fxPanel.setVisible (false);
-    addChildComponent (fxPanel);
+    fxDrawer.setVisible (false);
+    addChildComponent (fxDrawer);
 
     inputAtt  = std::make_unique<SliderAttachment> (proc.apvts, "input",  input);
     volumeAtt = std::make_unique<SliderAttachment> (proc.apvts, "volume", volume);
@@ -220,7 +411,7 @@ Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
     cabIRAtt  = std::make_unique<ComboAttachment>  (proc.apvts, "cabIR",  cabIRBox);
 
     setSize (560, 500);
-    startTimerHz (20);
+    startTimerHz (30);
 }
 
 Chicago9Editor::~Chicago9Editor()
@@ -250,8 +441,8 @@ void Chicago9Editor::chooseIRFile()
 
 void Chicago9Editor::timerCallback()
 {
-    if (fxPanel.isVisible())
-        fxPanel.refreshTunerText (proc.getDetectedPitchHz());
+    if (fxDrawer.isVisible())
+        fxDrawer.updateTuner (proc.getDetectedPitchHz(), proc.getTunerLevel());
 }
 
 void Chicago9Editor::setupKnob (juce::Slider& s)
@@ -281,7 +472,7 @@ void Chicago9Editor::resized()
         items[i]->setBounds (col.withSizeKeepingCentre (64, 64));
     }
 
-    fxPanel.setBounds (56, 72, 448, 264);
+    fxDrawer.setBounds (44, 66, 472, 276);
 }
 
 void Chicago9Editor::paint (juce::Graphics& g)

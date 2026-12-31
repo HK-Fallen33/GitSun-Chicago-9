@@ -12,31 +12,48 @@ public:
                            bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
 };
 
-class FxDrawerPanel : public juce::Component
+// Module graphique style rack/pédale vintage années 40/50
+class VintagePedalModule : public juce::Component
 {
 public:
-    FxDrawerPanel (Chicago9Processor& p);
+    enum class Kind { Tuner, Drive, Vibe, Delay, Reverb };
+
+    VintagePedalModule (Chicago9Processor& p, Kind kind);
     void paint (juce::Graphics& g) override;
     void resized() override;
-    void refreshTunerText (float hz);
+    void setTunerState (float hz, float rms);
 
 private:
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
-    void setupMiniSlider (juce::Slider& s, const juce::String& suffix);
+    void configureMiniKnob (juce::Slider& s);
+    void drawWaveArtwork (juce::Graphics& g, juce::Rectangle<float> r, bool active) const;
 
     Chicago9Processor& proc;
+    Kind kind;
 
-    juce::ToggleButton tunerBtn { "TUNER" }, driveBtn { "DOD 250" }, vibeBtn { "UNIVIBE" },
-                       delayBtn { "CARBON COPY" }, reverbBtn { "SPRING" };
+    juce::ToggleButton bypassBtn;
+    std::unique_ptr<ButtonAttachment> bypassAtt;
 
-    juce::Slider driveGain, driveLevel, vibeRate, vibeDepth, delayTime, delayRegen, delayMix, reverbMix;
-    juce::Label tunerReadout;
+    juce::Slider knob1, knob2, knob3;
+    juce::Label label1, label2, label3;
+    std::unique_ptr<SliderAttachment> att1, att2, att3;
 
-    std::unique_ptr<ButtonAttachment> tunerAtt, driveAtt, vibeAtt, delayAtt, reverbAtt;
-    std::unique_ptr<SliderAttachment> driveGainAtt, driveLevelAtt, vibeRateAtt, vibeDepthAtt,
-                                      delayTimeAtt, delayRegenAtt, delayMixAtt, reverbMixAtt;
+    float tunerHz = 0.0f;
+    float tunerRms = 0.0f;
+};
+
+class FxRackDrawer : public juce::Component
+{
+public:
+    explicit FxRackDrawer (Chicago9Processor& p);
+    void paint (juce::Graphics& g) override;
+    void resized() override;
+    void updateTuner (float hz, float rms);
+
+private:
+    VintagePedalModule tunerMod, driveMod, vibeMod, delayMod, reverbMod;
 };
 
 class Chicago9Editor : public juce::AudioProcessorEditor, private juce::Timer
@@ -64,9 +81,9 @@ private:
     juce::ToggleButton cab;
     juce::ComboBox cabIRBox;
     juce::TextButton loadIRBtn { "IR .WAV" };
-    juce::TextButton fxMenuBtn { "FX & TUNER" };
+    juce::TextButton fxMenuBtn { "PEDALS" };
 
-    FxDrawerPanel fxPanel;
+    FxRackDrawer fxDrawer;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     std::unique_ptr<SliderAttachment> inputAtt, volumeAtt, sagAtt, masterAtt;
