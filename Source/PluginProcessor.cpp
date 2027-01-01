@@ -200,7 +200,7 @@ void Chicago9Processor::applyFactoryPreset (int index)
     }
 }
 
-bool Chicago9Processor::saveUserPreset (const juce::File& file) const
+bool Chicago9Processor::saveUserPreset (const juce::File& file)
 {
     auto state = apvts.copyState();
     {

@@ -168,7 +168,7 @@ public:
     float getTunerLevel() const noexcept { return tunerLevel.load (std::memory_order_relaxed); }
 
     void applyFactoryPreset (int index);
-    bool saveUserPreset (const juce::File& file) const;
+    bool saveUserPreset (const juce::File& file);
     bool loadUserPreset (const juce::File& file);
 
     juce::AudioProcessorValueTreeState apvts;
