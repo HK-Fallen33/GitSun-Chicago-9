@@ -64,7 +64,6 @@ private:
     VintagePedalModule tunerMod, driveMod, vibeMod, delayMod, reverbMod;
 };
 
-// Panneau double micro style studio/vintage (inspiré de l'écran de référence)
 class MicStripPanel : public juce::Component
 {
 public:
@@ -126,23 +125,29 @@ private:
     void setupKnob (juce::Slider& s);
     void timerCallback() override;
     void chooseIRFile();
+    void savePresetFile();
+    void loadPresetFile();
 
     Chicago9Processor& proc;
     AmpLookAndFeel laf;
 
-    juce::Slider input, volume, sag, master;
+    juce::Slider input, gate, tone, volume, sag, master;
     juce::ToggleButton cab;
-    juce::ComboBox cabIRBox;
+    juce::ToggleButton bypassBtn { "BYPASS" };
+    juce::ComboBox cabIRBox, presetBox;
     juce::TextButton loadIRBtn { "IR .WAV" };
+    juce::TextButton savePresetBtn { "SAVE" };
+    juce::TextButton loadPresetBtn { "LOAD" };
     juce::TextButton fxMenuBtn { "PEDALS" };
     juce::TextButton micMenuBtn { "MICS" };
+    juce::Label irStatusLabel;
 
     FxRackDrawer fxDrawer;
     MicSimDrawer micDrawer;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
-    std::unique_ptr<SliderAttachment> inputAtt, volumeAtt, sagAtt, masterAtt;
-    std::unique_ptr<ButtonAttachment> cabAtt;
+    std::unique_ptr<SliderAttachment> inputAtt, gateAtt, toneAtt, volumeAtt, sagAtt, masterAtt;
+    std::unique_ptr<ButtonAttachment> cabAtt, bypassAtt;
     std::unique_ptr<ComboAttachment> cabIRAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Chicago9Editor)

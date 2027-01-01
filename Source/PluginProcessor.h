@@ -68,19 +68,40 @@ private:
 struct MicBranch
 {
     Biquad hp, peak1, peak2, lp1, lp2, roomLP;
-    float roomEnv = 0.0f;
+    std::array<float, 2048> delayLine {};
+    int writePos = 0;
 
     void reset()
     {
         for (auto* f : { &hp, &peak1, &peak2, &lp1, &lp2, &roomLP })
             f->reset();
-        roomEnv = 0.0f;
+        delayLine.fill (0.0f);
+        writePos = 0;
+    }
+
+    inline float processDelay (float x, float delaySamples) noexcept
+    {
+        const int size = (int) delayLine.size();
+        delayLine[(size_t) writePos] = x;
+
+        const float d = juce::jlimit (0.0f, (float) (size - 2), delaySamples);
+        float readPos = (float) writePos - d;
+        while (readPos < 0.0f) readPos += (float) size;
+
+        const int i0 = (int) readPos;
+        const int i1 = (i0 + 1) % size;
+        const float frac = readPos - (float) i0;
+        const float out = delayLine[(size_t) i0] + frac * (delayLine[(size_t) i1] - delayLine[(size_t) i0]);
+
+        writePos = (writePos + 1) % size;
+        return out;
     }
 };
 
 struct Channel
 {
     Biquad coupHP1, plateLP1, coupHP2, plateLP2, interHP, interLP, outHP, outLP;
+    Biquad inputHP, toneLP;
     Biquad dodHP, dodLP;
     std::array<Biquad, 4> vibeAP;
     Biquad spkHP, spkPeak1, spkPeak2, spkLP1, spkLP2;
@@ -88,19 +109,21 @@ struct Channel
     MicBranch micA, micB;
 
     float sagEnv = 0.0f;
-    float delayLPState = 0.0f;
+    float gateEnv = 0.0f;
+    float gateGain = 1.0f;
 
     void reset()
     {
         for (auto* f : { &coupHP1, &plateLP1, &coupHP2, &plateLP2, &interHP, &interLP, &outHP, &outLP,
-                         &dodHP, &dodLP, &spkHP, &spkPeak1, &spkPeak2, &spkLP1, &spkLP2, &delayLP })
+                         &inputHP, &toneLP, &dodHP, &dodLP, &spkHP, &spkPeak1, &spkPeak2, &spkLP1, &spkLP2, &delayLP })
             f->reset();
         for (auto& ap : vibeAP)
             ap.reset();
         micA.reset();
         micB.reset();
         sagEnv = 0.0f;
-        delayLPState = 0.0f;
+        gateEnv = 0.0f;
+        gateGain = 1.0f;
     }
 };
 
@@ -134,9 +157,19 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     void loadCustomImpulseResponse (const juce::File& wavFile);
-    juce::String getCustomIRName() const { return customIRName; }
+    juce::String getCustomIRName() const
+    {
+        const juce::SpinLock::ScopedLockType lock (irNameLock);
+        return customIRName;
+    }
+    bool hasCustomIRLoaded() const noexcept { return customIRLoaded.load (std::memory_order_relaxed); }
+
     float getDetectedPitchHz() const noexcept { return detectedPitchHz.load (std::memory_order_relaxed); }
     float getTunerLevel() const noexcept { return tunerLevel.load (std::memory_order_relaxed); }
+
+    void applyFactoryPreset (int index);
+    bool saveUserPreset (const juce::File& file) const;
+    bool loadUserPreset (const juce::File& file);
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -146,12 +179,16 @@ private:
     void updateCabinetFilters (int irChoice);
     void updateMicFilters (int micChoice, float position, float distance, MicBranch& branch);
     void updateTuner (const float* leftData, const float* rightData, int numChannels, int numSamples);
+    void setParamValue (const juce::String& id, float rawValue);
 
-    std::atomic<float>* inputParam  = nullptr;
-    std::atomic<float>* volumeParam = nullptr;
-    std::atomic<float>* sagParam    = nullptr;
-    std::atomic<float>* masterParam = nullptr;
-    std::atomic<float>* cabParam    = nullptr;
+    std::atomic<float>* bypassParam   = nullptr;
+    std::atomic<float>* inputParam    = nullptr;
+    std::atomic<float>* gateParam     = nullptr;
+    std::atomic<float>* toneParam     = nullptr;
+    std::atomic<float>* volumeParam   = nullptr;
+    std::atomic<float>* sagParam      = nullptr;
+    std::atomic<float>* masterParam   = nullptr;
+    std::atomic<float>* cabParam      = nullptr;
 
     std::atomic<float>* cabIRParam      = nullptr;
     std::atomic<float>* tunerOnParam    = nullptr;
@@ -168,7 +205,6 @@ private:
     std::atomic<float>* reverbOnParam   = nullptr;
     std::atomic<float>* reverbMixParam  = nullptr;
 
-    // Simulateur de micros (double micro style studio/vintage : A & B)
     std::atomic<float>* micSimOnParam   = nullptr;
     std::atomic<float>* micAModelParam  = nullptr;
     std::atomic<float>* micAPosParam    = nullptr;
@@ -189,10 +225,13 @@ private:
     juce::dsp::Oversampling<float> oversampling { 2, 2,
         juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false };
 
+    juce::SpinLock irLock;
+    mutable juce::SpinLock irNameLock;
     juce::dsp::Convolution irConvolution;
-    bool customIRLoaded = false;
+    std::atomic<bool> customIRLoaded { false };
     juce::String customIRName;
     int lastCabIRChoice = -1;
+    float lastTone = -1.0f;
 
     juce::AudioBuffer<float> delayBuffer;
     int delayWritePos = 0;
@@ -214,7 +253,12 @@ private:
 
     Channel ch[2];
     float sagAtk = 0.001f, sagRel = 0.0001f;
-    float prevIn = 2.0f, prevVol = 0.25f, prevMaster = 0.5f;
+
+    juce::SmoothedValue<float> smoothIn, smoothVol, smoothMaster;
+    juce::SmoothedValue<float> smoothDriveGain, smoothDriveLevel;
+    juce::SmoothedValue<float> smoothVibeRate, smoothVibeDepth;
+    juce::SmoothedValue<float> smoothDelayTime, smoothDelayMix;
+    juce::SmoothedValue<float> smoothMicALevel, smoothMicBLevel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Chicago9Processor)
 };

@@ -26,14 +26,13 @@ namespace
     }
 }
 
-//==============================================================================
 void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPos, float startAngle, float endAngle, juce::Slider&)
 {
     const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (3.0f);
     const float r  = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
     const auto  c  = bounds.getCentre();
-    const float kr = r - 6.0f;
+    const float kr = r - 5.5f;
     const float angle = startAngle + sliderPos * (endAngle - startAngle);
 
     auto polar = [&] (float a, float rad)
@@ -45,7 +44,7 @@ void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
     for (int i = 0; i <= 10; ++i)
     {
         const auto p = polar (startAngle + (float) i / 10.0f * (endAngle - startAngle), r - 1.2f);
-        const float d = (i % 5 == 0) ? 2.8f : 1.8f;
+        const float d = (i % 5 == 0) ? 2.5f : 1.6f;
         g.fillEllipse (juce::Rectangle<float> (d, d).withCentre (p));
     }
 
@@ -61,7 +60,7 @@ void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
     g.fillEllipse (juce::Rectangle<float> (kr * 2.0f, kr * 2.0f).withCentre (c));
 
     g.setColour (juce::Colour (0xff3a2a18));
-    g.drawLine (juce::Line<float> (polar (angle, kr * 0.2f), polar (angle, kr * 0.88f)), 2.6f);
+    g.drawLine (juce::Line<float> (polar (angle, kr * 0.2f), polar (angle, kr * 0.88f)), 2.4f);
 }
 
 void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& btn, bool, bool)
@@ -70,32 +69,31 @@ void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& bt
     const auto c = b.getCentre();
     const bool on = btn.getToggleState();
 
-    const auto lamp = juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ c.x, b.getY() + 9.0f });
+    const auto lamp = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ c.x, b.getY() + 8.0f });
     if (on)
     {
         g.setColour (juce::Colour (0x55ff5a3c));
-        g.fillEllipse (lamp.expanded (5.0f));
+        g.fillEllipse (lamp.expanded (4.0f));
     }
     g.setColour (on ? juce::Colour (0xffff6a48) : juce::Colour (0xff4a1c14));
     g.fillEllipse (lamp);
     g.setColour (juce::Colour (0xff9b9890));
-    g.drawEllipse (lamp, 1.5f);
+    g.drawEllipse (lamp, 1.4f);
 
-    const auto base = juce::Point<float> (c.x, c.y + 8.0f);
+    const auto base = juce::Point<float> (c.x, c.y + 7.0f);
     g.setColour (juce::Colour (0xff6d6a62));
-    g.fillEllipse (juce::Rectangle<float> (26.0f, 26.0f).withCentre (base));
+    g.fillEllipse (juce::Rectangle<float> (24.0f, 24.0f).withCentre (base));
     g.setColour (juce::Colour (0xffbdb9ae));
-    g.fillEllipse (juce::Rectangle<float> (22.0f, 22.0f).withCentre (base));
+    g.fillEllipse (juce::Rectangle<float> (20.0f, 20.0f).withCentre (base));
 
-    const auto tip = juce::Point<float> (base.x, base.y + (on ? -19.0f : 19.0f));
+    const auto tip = juce::Point<float> (base.x, base.y + (on ? -17.0f : 17.0f));
     g.setColour (juce::Colour (0xffd7d4cb));
-    g.drawLine (juce::Line<float> (base, tip), 5.0f);
-    g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (tip));
+    g.drawLine (juce::Line<float> (base, tip), 4.5f);
+    g.fillEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre (tip));
     g.setColour (juce::Colour (0xff7d7a72));
-    g.drawEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (tip), 1.0f);
+    g.drawEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre (tip), 1.0f);
 }
 
-//==============================================================================
 void MiniKnobLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
                                            float sliderPos, float startAngle, float endAngle, juce::Slider&)
 {
@@ -143,9 +141,7 @@ VintagePedalModule::VintagePedalModule (Chicago9Processor& p, Kind k) : proc (p)
     };
 
     if (kind == Kind::Tuner)
-    {
         bypassAtt = std::make_unique<ButtonAttachment> (proc.apvts, "tunerOn", bypassBtn);
-    }
     else if (kind == Kind::Drive)
     {
         bypassAtt = std::make_unique<ButtonAttachment> (proc.apvts, "driveOn", bypassBtn);
@@ -269,30 +265,17 @@ void VintagePedalModule::drawWaveArtwork (juce::Graphics& g, juce::Rectangle<flo
         float y = cy;
 
         if (kind == Kind::Drive)
-        {
-            const float s = std::sin (t * juce::MathConstants<float>::twoPi * 3.0f);
-            y = cy - juce::jlimit (-0.75f, 0.75f, s * 2.2f) * (h * 0.38f);
-        }
+            y = cy - juce::jlimit (-0.75f, 0.75f, std::sin (t * juce::MathConstants<float>::twoPi * 3.0f) * 2.2f) * (h * 0.38f);
         else if (kind == Kind::Vibe)
-        {
-            const float env = 0.55f + 0.45f * std::sin (t * juce::MathConstants<float>::twoPi * 1.5f);
-            y = cy - std::sin (t * juce::MathConstants<float>::twoPi * 4.0f) * env * (h * 0.38f);
-        }
+            y = cy - std::sin (t * juce::MathConstants<float>::twoPi * 4.0f) * (0.55f + 0.45f * std::sin (t * juce::MathConstants<float>::twoPi * 1.5f)) * (h * 0.38f);
         else if (kind == Kind::Delay)
-        {
-            const float decay = std::exp (-t * 2.1f);
-            y = cy - std::sin (t * juce::MathConstants<float>::twoPi * 5.0f) * decay * (h * 0.42f);
-        }
+            y = cy - std::sin (t * juce::MathConstants<float>::twoPi * 5.0f) * std::exp (-t * 2.1f) * (h * 0.42f);
         else if (kind == Kind::Reverb)
-        {
-            const float env = std::sin (t * juce::MathConstants<float>::pi);
-            y = cy - std::sin (t * juce::MathConstants<float>::twoPi * 6.5f) * env * (h * 0.36f);
-        }
+            y = cy - std::sin (t * juce::MathConstants<float>::twoPi * 6.5f) * std::sin (t * juce::MathConstants<float>::pi) * (h * 0.36f);
 
         if (i == 0) p.startNewSubPath (x, y);
         else       p.lineTo (x, y);
     }
-
     g.strokePath (p, juce::PathStrokeType (active ? 2.4f : 1.6f));
 }
 
@@ -319,9 +302,7 @@ void VintagePedalModule::paint (juce::Graphics& g)
                      bounds.getBottomRight().translated (-5.0f, -5.0f) })
         g.fillEllipse (juce::Rectangle<float> (3.5f, 3.5f).withCentre (pt));
 
-    const auto artRect = juce::Rectangle<float> (bounds.getX() + 7.0f, bounds.getY() + 76.0f,
-                                                 bounds.getWidth() - 14.0f, 82.0f);
-    drawWaveArtwork (g, artRect, active);
+    drawWaveArtwork (g, { bounds.getX() + 7.0f, bounds.getY() + 76.0f, bounds.getWidth() - 14.0f, 82.0f }, active);
 
     juce::String title = "TUNER";
     if (kind == Kind::Drive)  title = "DRIVE";
@@ -331,8 +312,7 @@ void VintagePedalModule::paint (juce::Graphics& g)
 
     g.setColour (juce::Colour (0xff23190f));
     g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
-    g.drawText (title, juce::Rectangle<int> ((int) bounds.getX(), (int) (bounds.getBottom() - 48.0f),
-                                            (int) bounds.getWidth(), 18),
+    g.drawText (title, juce::Rectangle<int> ((int) bounds.getX(), (int) (bounds.getBottom() - 48.0f), (int) bounds.getWidth(), 18),
                 juce::Justification::centred);
 
     const auto swRect = juce::Rectangle<float> (44.0f, 22.0f).withCentre ({ bounds.getCentreX(), bounds.getBottom() - 18.0f });
@@ -385,7 +365,6 @@ void VintagePedalModule::resized()
     bypassBtn.setBounds (getLocalBounds().getWidth() / 2 - 26, getHeight() - 32, 52, 26);
 }
 
-//==============================================================================
 FxRackDrawer::FxRackDrawer (Chicago9Processor& p)
     : tunerMod  (p, VintagePedalModule::Kind::Tuner),
       driveMod  (p, VintagePedalModule::Kind::Drive),
@@ -397,10 +376,7 @@ FxRackDrawer::FxRackDrawer (Chicago9Processor& p)
         addAndMakeVisible (m);
 }
 
-void FxRackDrawer::updateTuner (float hz, float rms)
-{
-    tunerMod.setTunerState (hz, rms);
-}
+void FxRackDrawer::updateTuner (float hz, float rms) { tunerMod.setTunerState (hz, rms); }
 
 void FxRackDrawer::paint (juce::Graphics& g)
 {
@@ -412,13 +388,11 @@ void FxRackDrawer::paint (juce::Graphics& g)
 void FxRackDrawer::resized()
 {
     auto area = getLocalBounds().reduced (8);
-    const int n = 5;
-    const int w = area.getWidth() / n;
+    const int w = area.getWidth() / 5;
     for (auto* m : { &tunerMod, &driveMod, &vibeMod, &delayMod, &reverbMod })
         m->setBounds (area.removeFromLeft (w));
 }
 
-//==============================================================================
 MicStripPanel::MicStripPanel (Chicago9Processor& p, bool b) : proc (p), isMicB (b)
 {
     const juce::String pfx = isMicB ? "micB" : "micA";
@@ -536,11 +510,12 @@ void MicSimDrawer::resized()
     micB.setBounds (strips.reduced (2));
 }
 
-//==============================================================================
 Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
     : AudioProcessorEditor (&p), proc (p), fxDrawer (p), micDrawer (p)
 {
     setupKnob (input);
+    setupKnob (gate);
+    setupKnob (tone);
     setupKnob (volume);
     setupKnob (sag);
     setupKnob (master);
@@ -548,14 +523,34 @@ Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
     cab.setLookAndFeel (&laf);
     addAndMakeVisible (cab);
 
+    bypassBtn.setClickingTogglesState (true);
+    addAndMakeVisible (bypassBtn);
+
     cabIRBox.addItem ("1x8\" Lap Steel (Champ)", 1);
     cabIRBox.addItem ("1x8\" Ceramic Low-Eff",   2);
     cabIRBox.addItem ("1x10\" Studio",           3);
     cabIRBox.addItem ("Custom WAV IR",           4);
     addAndMakeVisible (cabIRBox);
 
+    presetBox.addItem ("Clean 40s",     1);
+    presetBox.addItem ("Chicago Blues", 2);
+    presetBox.addItem ("Lap Steel",     3);
+    presetBox.addItem ("Dual Ribbon",   4);
+    presetBox.setTextWhenNothingSelected ("PRESET");
+    presetBox.onChange = [this]
+    {
+        if (presetBox.getSelectedId() > 0)
+            proc.applyFactoryPreset (presetBox.getSelectedId() - 1);
+    };
+    addAndMakeVisible (presetBox);
+
     loadIRBtn.onClick = [this] { chooseIRFile(); };
     addAndMakeVisible (loadIRBtn);
+
+    savePresetBtn.onClick = [this] { savePresetFile(); };
+    loadPresetBtn.onClick = [this] { loadPresetFile(); };
+    addAndMakeVisible (savePresetBtn);
+    addAndMakeVisible (loadPresetBtn);
 
     fxMenuBtn.setClickingTogglesState (true);
     fxMenuBtn.onClick = [this]
@@ -575,6 +570,11 @@ Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
     };
     addAndMakeVisible (micMenuBtn);
 
+    irStatusLabel.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::plain)));
+    irStatusLabel.setColour (juce::Label::textColourId, juce::Colour (0xffc9b27a));
+    irStatusLabel.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (irStatusLabel);
+
     fxDrawer.setVisible (false);
     addChildComponent (fxDrawer);
 
@@ -582,23 +582,24 @@ Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
     addChildComponent (micDrawer);
 
     inputAtt  = std::make_unique<SliderAttachment> (proc.apvts, "input",  input);
+    gateAtt   = std::make_unique<SliderAttachment> (proc.apvts, "gate",   gate);
+    toneAtt   = std::make_unique<SliderAttachment> (proc.apvts, "tone",   tone);
     volumeAtt = std::make_unique<SliderAttachment> (proc.apvts, "volume", volume);
     sagAtt    = std::make_unique<SliderAttachment> (proc.apvts, "sag",    sag);
     masterAtt = std::make_unique<SliderAttachment> (proc.apvts, "master", master);
     cabAtt    = std::make_unique<ButtonAttachment> (proc.apvts, "cab",    cab);
+    bypassAtt = std::make_unique<ButtonAttachment> (proc.apvts, "bypass", bypassBtn);
     cabIRAtt  = std::make_unique<ComboAttachment>  (proc.apvts, "cabIR",  cabIRBox);
 
-    setSize (560, 500);
-    startTimerHz (30);
+    setSize (620, 530);
+    startTimerHz (25);
 }
 
 Chicago9Editor::~Chicago9Editor()
 {
     stopTimer();
-    input.setLookAndFeel (nullptr);
-    volume.setLookAndFeel (nullptr);
-    sag.setLookAndFeel (nullptr);
-    master.setLookAndFeel (nullptr);
+    for (auto* s : { &input, &gate, &tone, &volume, &sag, &master })
+        s->setLookAndFeel (nullptr);
     cab.setLookAndFeel (nullptr);
 }
 
@@ -613,7 +614,32 @@ void Chicago9Editor::chooseIRFile()
             {
                 proc.loadCustomImpulseResponse (file);
                 cabIRBox.setSelectedId (4, juce::sendNotificationSync);
+                irStatusLabel.setText ("IR: " + file.getFileNameWithoutExtension(), juce::dontSendNotification);
             }
+        });
+}
+
+void Chicago9Editor::savePresetFile()
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Sauvegarder un preset (.xml)", juce::File{}, "*.xml");
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& fc)
+        {
+            auto file = fc.getResult();
+            if (file != juce::File{})
+                proc.saveUserPreset (file.withFileExtension ("xml"));
+        });
+}
+
+void Chicago9Editor::loadPresetFile()
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Charger un preset (.xml)", juce::File{}, "*.xml");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& fc)
+        {
+            const auto file = fc.getResult();
+            if (file.existsAsFile())
+                proc.loadUserPreset (file);
         });
 }
 
@@ -621,6 +647,12 @@ void Chicago9Editor::timerCallback()
 {
     if (fxDrawer.isVisible())
         fxDrawer.updateTuner (proc.getDetectedPitchHz(), proc.getTunerLevel());
+
+    const auto name = proc.getCustomIRName();
+    if (name.isNotEmpty() && proc.hasCustomIRLoaded())
+        irStatusLabel.setText ("IR: " + name, juce::dontSendNotification);
+    else
+        irStatusLabel.setText ("IR: interne", juce::dontSendNotification);
 }
 
 void Chicago9Editor::setupKnob (juce::Slider& s)
@@ -636,23 +668,33 @@ void Chicago9Editor::setupKnob (juce::Slider& s)
 
 void Chicago9Editor::resized()
 {
-    cabIRBox.setBounds (40, 14, 180, 26);
-    loadIRBtn.setBounds (226, 14, 72, 26);
-    micMenuBtn.setBounds (346, 14, 76, 26);
-    fxMenuBtn.setBounds (428, 14, 92, 26);
+    // Barre du haut : Presets + IR + Bypass + Drawers
+    presetBox.setBounds (24, 12, 128, 24);
+    savePresetBtn.setBounds (156, 12, 48, 24);
+    loadPresetBtn.setBounds (208, 12, 48, 24);
 
-    const auto panel = juce::Rectangle<int> (40, 372, 480, 108).reduced (10, 8);
-    const int colW = panel.getWidth() / 5;
+    cabIRBox.setBounds (266, 12, 156, 24);
+    loadIRBtn.setBounds (426, 12, 62, 24);
 
-    juce::Component* items[5] = { &input, &volume, &sag, &master, &cab };
-    for (int i = 0; i < 5; ++i)
+    micMenuBtn.setBounds (496, 12, 48, 24);
+    fxMenuBtn.setBounds (548, 12, 48, 24);
+
+    irStatusLabel.setBounds (24, 38, 240, 16);
+    bypassBtn.setBounds (510, 36, 86, 20);
+
+    // Panneau de commandes (7 colonnes : Input, Gate, Tone, Volume, Sag, Master, Cab)
+    const auto panel = juce::Rectangle<int> (24, 396, 572, 114).reduced (10, 10);
+    const int colW = panel.getWidth() / 7;
+
+    juce::Component* items[7] = { &input, &gate, &tone, &volume, &sag, &master, &cab };
+    for (int i = 0; i < 7; ++i)
     {
         const juce::Rectangle<int> col (panel.getX() + i * colW, panel.getY(), colW, 64);
-        items[i]->setBounds (col.withSizeKeepingCentre (64, 64));
+        items[i]->setBounds (col.withSizeKeepingCentre (58, 58));
     }
 
-    fxDrawer.setBounds (44, 66, 472, 276);
-    micDrawer.setBounds (44, 66, 472, 276);
+    fxDrawer.setBounds (44, 72, 532, 296);
+    micDrawer.setBounds (44, 72, 532, 296);
 }
 
 void Chicago9Editor::paint (juce::Graphics& g)
@@ -661,11 +703,11 @@ void Chicago9Editor::paint (juce::Graphics& g)
                                              juce::Colour (0xff1d1915), 0.0f, (float) getHeight(), false));
     g.fillAll();
 
-    const auto body = juce::Rectangle<float> (40.0f, 56.0f, 480.0f, 296.0f);
+    const auto body = juce::Rectangle<float> (40.0f, 64.0f, 540.0f, 312.0f);
 
     juce::Path handle;
-    handle.startNewSubPath (200.0f, 54.0f);
-    handle.quadraticTo (280.0f, 0.0f, 360.0f, 54.0f);
+    handle.startNewSubPath (230.0f, 62.0f);
+    handle.quadraticTo (310.0f, 10.0f, 390.0f, 62.0f);
     g.setColour (juce::Colours::black.withAlpha (0.45f));
     g.strokePath (handle, juce::PathStrokeType (7.0f), juce::AffineTransform::translation (0.0f, 3.0f));
     g.setColour (juce::Colour (0xffcdb272));
@@ -673,8 +715,8 @@ void Chicago9Editor::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff8a7442));
     g.strokePath (handle, juce::PathStrokeType (1.5f));
     g.setColour (juce::Colour (0xff8c8a84));
-    g.fillRoundedRectangle (188.0f, 49.0f, 24.0f, 8.0f, 2.0f);
-    g.fillRoundedRectangle (348.0f, 49.0f, 24.0f, 8.0f, 2.0f);
+    g.fillRoundedRectangle (218.0f, 57.0f, 24.0f, 8.0f, 2.0f);
+    g.fillRoundedRectangle (378.0f, 57.0f, 24.0f, 8.0f, 2.0f);
 
     g.setColour (juce::Colours::black.withAlpha (0.4f));
     g.fillRoundedRectangle (body.translated (0.0f, 6.0f).expanded (2.0f), 24.0f);
@@ -706,7 +748,7 @@ void Chicago9Editor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.25f));
     g.drawRoundedRectangle (body.reduced (5.0f), 18.0f, 1.0f);
 
-    const auto plate = juce::Rectangle<float> (body.getCentreX() - 120.0f, body.getY() + 22.0f, 240.0f, 236.0f);
+    const auto plate = juce::Rectangle<float> (body.getCentreX() - 125.0f, body.getY() + 24.0f, 250.0f, 246.0f);
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xffcb5a42), 0.0f, plate.getY(),
                                              juce::Colour (0xffa8402d), 0.0f, plate.getBottom(), false));
     g.fillRoundedRectangle (plate, 12.0f);
@@ -719,11 +761,10 @@ void Chicago9Editor::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colour (0xffe6d3a0));
         g.fillRoundedRectangle (r, 4.0f);
-
         g.saveState();
         g.reduceClipRegion (r.toNearestInt());
 
-        const auto spk = juce::Rectangle<float> (190.0f, 190.0f).withCentre ({ plate.getCentreX(), r.getCentreY() });
+        const auto spk = juce::Rectangle<float> (195.0f, 195.0f).withCentre ({ plate.getCentreX(), r.getCentreY() });
         g.setColour (juce::Colours::black.withAlpha (0.09f));
         g.fillEllipse (spk);
         g.setColour (juce::Colours::black.withAlpha (0.28f));
@@ -741,14 +782,12 @@ void Chicago9Editor::paint (juce::Graphics& g)
         g.drawRoundedRectangle (r, 4.0f, 2.0f);
     };
 
-    const auto left  = juce::Rectangle<float> (plate.getX() + 16.0f, plate.getY() + 16.0f, 84.0f, 160.0f);
-    const auto right = juce::Rectangle<float> (plate.getRight() - 100.0f, plate.getY() + 16.0f, 84.0f, 160.0f);
-    drawGrille (left);
-    drawGrille (right);
+    drawGrille ({ plate.getX() + 16.0f, plate.getY() + 16.0f, 88.0f, 168.0f });
+    drawGrille ({ plate.getRight() - 104.0f, plate.getY() + 16.0f, 88.0f, 168.0f });
 
     for (float sx : { plate.getCentreX() - 15.0f, plate.getCentreX() + 5.0f })
     {
-        const auto slot = juce::Rectangle<float> (sx, plate.getY() + 16.0f, 10.0f, 160.0f);
+        const auto slot = juce::Rectangle<float> (sx, plate.getY() + 16.0f, 10.0f, 168.0f);
         g.setColour (juce::Colour (0xff2c1e17));
         g.fillRoundedRectangle (slot, 4.0f);
         g.setColour (juce::Colour (0xff7a3a2b));
@@ -761,25 +800,18 @@ void Chicago9Editor::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xffb8412c));
     for (float dy : { -4.0f, 0.0f, 4.0f })
     {
-        g.drawLine (np.getX() + 8.0f,  np.getCentreY() + dy, np.getX() + 52.0f,  np.getCentreY() + dy, 1.2f);
+        g.drawLine (np.getX() + 8.0f, np.getCentreY() + dy, np.getX() + 52.0f, np.getCentreY() + dy, 1.2f);
         g.drawLine (np.getRight() - 52.0f, np.getCentreY() + dy, np.getRight() - 8.0f, np.getCentreY() + dy, 1.2f);
     }
     g.setFont (juce::Font (juce::FontOptions ("Segoe Script", 22.0f, juce::Font::bold)));
     g.drawText ("GitSun", np.toNearestInt(), juce::Justification::centred);
 
-    g.setColour (juce::Colour (0xff8c8a84));
-    for (auto p : { juce::Point<float> (plate.getX() + 7.0f, plate.getY() + 7.0f),
-                    juce::Point<float> (plate.getRight() - 7.0f, plate.getY() + 7.0f),
-                    juce::Point<float> (plate.getX() + 7.0f, plate.getBottom() - 7.0f),
-                    juce::Point<float> (plate.getRight() - 7.0f, plate.getBottom() - 7.0f) })
-        g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre (p));
-
     g.setColour (juce::Colour (0xff7a6334));
     g.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
-    g.drawText ("C H I C A G O   9", juce::Rectangle<int> ((int) body.getX(), (int) plate.getBottom() + 6, (int) body.getWidth(), 22),
+    g.drawText ("C H I C A G O   9", juce::Rectangle<int> ((int) body.getX(), (int) plate.getBottom() + 8, (int) body.getWidth(), 22),
                 juce::Justification::centred);
 
-    const auto cp = juce::Rectangle<float> (40.0f, 372.0f, 480.0f, 108.0f);
+    const auto cp = juce::Rectangle<float> (24.0f, 396.0f, 572.0f, 114.0f);
     g.setColour (juce::Colours::black.withAlpha (0.4f));
     g.fillRoundedRectangle (cp.translated (0.0f, 4.0f), 8.0f);
     g.setColour (juce::Colour (0xff15120e));
@@ -791,20 +823,22 @@ void Chicago9Editor::paint (juce::Graphics& g)
     g.drawRoundedRectangle (cp.reduced (4.0f), 6.0f, 1.0f);
 
     g.setColour (juce::Colour (0xffd9c48a));
-    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
     auto label = [&] (juce::Component& comp, const juce::String& txt)
     {
-        g.drawText (txt, comp.getBounds().withY (comp.getBottom() - 2).withHeight (16).expanded (14, 0),
+        g.drawText (txt, comp.getBounds().withY (comp.getBottom() + 1).withHeight (16).expanded (14, 0),
                     juce::Justification::centred);
     };
     label (input,  "INPUT");
+    label (gate,   "GATE");
+    label (tone,   "TONE");
     label (volume, "VOLUME");
     label (sag,    "SAG");
     label (master, "MASTER");
     label (cab,    "CAB");
 
     g.setColour (juce::Colour (0xff6f6350));
-    g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::plain)));
+    g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::plain)));
     g.drawText ("GITSUN   -   MODEL CHICAGO 9   -   INSTRUMENT AMPLIFIER",
-                juce::Rectangle<int> (40, 460, 480, 16), juce::Justification::centred);
+                juce::Rectangle<int> (24, 490, 572, 16), juce::Justification::centred);
 }
