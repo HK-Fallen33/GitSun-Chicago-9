@@ -96,16 +96,48 @@ void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& bt
 }
 
 //==============================================================================
+void MiniKnobLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
+                                           float sliderPos, float startAngle, float endAngle, juce::Slider&)
+{
+    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (2.0f);
+    const float r  = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
+    const auto  c  = bounds.getCentre();
+    const float kr = juce::jmax (4.0f, r - 3.5f);
+    const float angle = startAngle + sliderPos * (endAngle - startAngle);
+
+    auto polar = [&] (float a, float rad)
+    {
+        return juce::Point<float> (c.x + rad * std::sin (a), c.y - rad * std::cos (a));
+    };
+
+    g.setColour (juce::Colour (0x663a2a18));
+    g.fillEllipse (juce::Rectangle<float> (kr * 2.0f + 2.0f, kr * 2.0f + 2.0f).withCentre (c.translated (0.8f, 1.4f)));
+
+    g.setColour (juce::Colour (0xff3c2d1c));
+    g.fillEllipse (juce::Rectangle<float> (kr * 2.0f + 1.6f, kr * 2.0f + 1.6f).withCentre (c));
+
+    juce::ColourGradient grad (juce::Colour (0xfff4e5be), c.x - kr * 0.4f, c.y - kr * 0.5f,
+                               juce::Colour (0xff9d7f45), c.x + kr * 0.7f, c.y + kr * 0.8f, true);
+    g.setGradientFill (grad);
+    g.fillEllipse (juce::Rectangle<float> (kr * 2.0f, kr * 2.0f).withCentre (c));
+
+    g.setColour (juce::Colour (0xff261b10));
+    g.drawLine (juce::Line<float> (polar (angle, kr * 0.15f), polar (angle, kr * 0.88f)), 2.2f);
+}
+
 VintagePedalModule::VintagePedalModule (Chicago9Processor& p, Kind k) : proc (p), kind (k)
 {
     bypassBtn.setClickingTogglesState (true);
+    bypassBtn.setColour (juce::ToggleButton::tickColourId, juce::Colours::transparentBlack);
+    bypassBtn.setColour (juce::ToggleButton::tickDisabledColourId, juce::Colours::transparentBlack);
+    bypassBtn.setWantsKeyboardFocus (false);
     addAndMakeVisible (bypassBtn);
 
     auto initLabel = [&] (juce::Label& l, const juce::String& text)
     {
         l.setText (text, juce::dontSendNotification);
         l.setJustificationType (juce::Justification::centred);
-        l.setFont (juce::Font (juce::FontOptions (8.5f, juce::Font::bold)));
+        l.setFont (juce::Font (juce::FontOptions (7.8f, juce::Font::bold)));
         l.setColour (juce::Label::textColourId, juce::Colour (0xff2b2116));
         addAndMakeVisible (l);
     };
@@ -148,12 +180,22 @@ VintagePedalModule::VintagePedalModule (Chicago9Processor& p, Kind k) : proc (p)
     }
 }
 
+VintagePedalModule::~VintagePedalModule()
+{
+    for (auto* s : { &knob1, &knob2, &knob3 })
+        s->setLookAndFeel (nullptr);
+}
+
 void VintagePedalModule::configureMiniKnob (juce::Slider& s)
 {
+    s.setLookAndFeel (&miniKnobLaf);
     s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     s.setRotaryParameters (juce::MathConstants<float>::pi * 1.2f,
                            juce::MathConstants<float>::pi * 2.8f, true);
+    s.setColour (juce::Slider::thumbColourId, juce::Colours::transparentBlack);
+    s.setColour (juce::Slider::rotarySliderFillColourId, juce::Colours::transparentBlack);
+    s.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colours::transparentBlack);
     s.setPopupDisplayEnabled (true, true, this);
     addAndMakeVisible (s);
 }
@@ -176,13 +218,11 @@ void VintagePedalModule::drawWaveArtwork (juce::Graphics& g, juce::Rectangle<flo
         const bool on = bypassBtn.getToggleState();
         const auto info = on ? analyzePitch (tunerHz, tunerRms) : TunerInfo{};
 
-        // Cadran accordeur vintage style galvanomètre années 40/50
         g.setColour (juce::Colour (0xff1f1913));
         g.fillRoundedRectangle (r, 4.0f);
         g.setColour (juce::Colour (0xffb69b61));
         g.drawRoundedRectangle (r, 4.0f, 1.2f);
 
-        // Graduation centrale
         const float cx = r.getCentreX();
         const float topY = r.getY() + 8.0f;
         const float botY = r.getBottom() - 24.0f;
@@ -193,7 +233,6 @@ void VintagePedalModule::drawWaveArtwork (juce::Graphics& g, juce::Rectangle<flo
             g.drawLine (x, topY + 6.0f, x, topY + ((i == 0) ? 18.0f : 12.0f), (i == 0) ? 2.0f : 1.0f);
         }
 
-        // Aiguille
         float needleX = cx;
         juce::Colour needleCol (0xff6e6556);
         if (info.valid)
@@ -204,7 +243,6 @@ void VintagePedalModule::drawWaveArtwork (juce::Graphics& g, juce::Rectangle<flo
         g.setColour (needleCol);
         g.drawLine (cx, botY, needleX, topY + 4.0f, 2.2f);
 
-        // Note + Hz
         g.setColour (juce::Colour (0xfff3e4be));
         g.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
         g.drawText (info.valid ? info.note : (on ? "--" : "OFF"),
@@ -297,16 +335,22 @@ void VintagePedalModule::paint (juce::Graphics& g)
                                             (int) bounds.getWidth(), 18),
                 juce::Justification::centred);
 
-    const auto led = juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ bounds.getCentreX(), bounds.getBottom() - 14.0f });
+    const auto swRect = juce::Rectangle<float> (44.0f, 22.0f).withCentre ({ bounds.getCentreX(), bounds.getBottom() - 18.0f });
+    g.setColour (juce::Colour (0xff3a2f23));
+    g.fillRoundedRectangle (swRect, 4.0f);
+    g.setColour (juce::Colour (0xff9b8558));
+    g.drawRoundedRectangle (swRect, 4.0f, 1.0f);
+
+    const auto led = juce::Rectangle<float> (11.0f, 11.0f).withCentre (swRect.getCentre());
     if (active)
     {
-        g.setColour (juce::Colour (0x66ff6338));
-        g.fillEllipse (led.expanded (4.0f));
+        g.setColour (juce::Colour (0x88ff6338));
+        g.fillEllipse (led.expanded (5.0f));
     }
     g.setColour (active ? juce::Colour (0xffff5b36) : juce::Colour (0xff493e33));
     g.fillEllipse (led);
-    g.setColour (juce::Colour (0xff2c241b));
-    g.drawEllipse (led, 1.0f);
+    g.setColour (juce::Colour (0xff1f1811));
+    g.drawEllipse (led, 1.2f);
 }
 
 void VintagePedalModule::resized()
@@ -338,8 +382,7 @@ void VintagePedalModule::resized()
         knob1.setBounds (top.withSizeKeepingCentre (44, 44));
     }
 
-    bypassBtn.setBounds (getLocalBounds().getWidth() / 2 - 24, getHeight() - 28, 48, 24);
-    bypassBtn.setAlpha (0.0f);
+    bypassBtn.setBounds (getLocalBounds().getWidth() / 2 - 26, getHeight() - 32, 52, 26);
 }
 
 //==============================================================================
@@ -376,8 +419,126 @@ void FxRackDrawer::resized()
 }
 
 //==============================================================================
+MicStripPanel::MicStripPanel (Chicago9Processor& p, bool b) : proc (p), isMicB (b)
+{
+    const juce::String pfx = isMicB ? "micB" : "micA";
+
+    modelBox.addItem ("Dynamic 57", 1);
+    modelBox.addItem ("Ribbon 44 (RCA)", 2);
+    modelBox.addItem ("Ribbon 77-DX", 3);
+    modelBox.addItem ("Dynamic 55 (Unidyne)", 4);
+    modelBox.addItem ("Condenser 47", 5);
+    addAndMakeVisible (modelBox);
+
+    setupKnob (posKnob,   "POSITION");
+    setupKnob (distKnob,  "DISTANCE");
+    setupKnob (levelKnob, "LEVEL");
+    setupKnob (panKnob,   "PAN");
+
+    phaseBtn.setClickingTogglesState (true);
+    activeBtn.setClickingTogglesState (true);
+    addAndMakeVisible (phaseBtn);
+    addAndMakeVisible (activeBtn);
+
+    modelAtt  = std::make_unique<ComboAttachment>  (proc.apvts, pfx + "Model", modelBox);
+    posAtt    = std::make_unique<SliderAttachment> (proc.apvts, pfx + "Pos",   posKnob);
+    distAtt   = std::make_unique<SliderAttachment> (proc.apvts, pfx + "Dist",  distKnob);
+    levelAtt  = std::make_unique<SliderAttachment> (proc.apvts, pfx + "Level", levelKnob);
+    panAtt    = std::make_unique<SliderAttachment> (proc.apvts, pfx + "Pan",   panKnob);
+    phaseAtt  = std::make_unique<ButtonAttachment> (proc.apvts, pfx + "Phase", phaseBtn);
+    activeAtt = std::make_unique<ButtonAttachment> (proc.apvts, pfx + "On",    activeBtn);
+}
+
+MicStripPanel::~MicStripPanel()
+{
+    for (auto* s : { &posKnob, &distKnob, &levelKnob, &panKnob })
+        s->setLookAndFeel (nullptr);
+}
+
+void MicStripPanel::setupKnob (juce::Slider& s, const juce::String& txt)
+{
+    s.setLookAndFeel (&knobLaf);
+    s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    s.setRotaryParameters (juce::MathConstants<float>::pi * 1.2f,
+                           juce::MathConstants<float>::pi * 2.8f, true);
+    s.setColour (juce::Slider::thumbColourId, juce::Colours::transparentBlack);
+    s.setColour (juce::Slider::rotarySliderFillColourId, juce::Colours::transparentBlack);
+    s.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colours::transparentBlack);
+    s.setPopupDisplayEnabled (true, true, this);
+    addAndMakeVisible (s);
+
+    auto* lbl = (txt == "POSITION") ? &posLbl : (txt == "DISTANCE") ? &distLbl : (txt == "LEVEL") ? &levelLbl : &panLbl;
+    lbl->setText (txt, juce::dontSendNotification);
+    lbl->setJustificationType (juce::Justification::centred);
+    lbl->setFont (juce::Font (juce::FontOptions (8.5f, juce::Font::bold)));
+    lbl->setColour (juce::Label::textColourId, juce::Colour (0xffd9c48a));
+    addAndMakeVisible (*lbl);
+}
+
+void MicStripPanel::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat().reduced (2.0f);
+    g.setColour (juce::Colour (0xff231c15));
+    g.fillRoundedRectangle (b, 6.0f);
+    g.setColour (juce::Colour (0xff8a7442));
+    g.drawRoundedRectangle (b, 6.0f, 1.2f);
+}
+
+void MicStripPanel::resized()
+{
+    auto area = getLocalBounds().reduced (8, 8);
+    modelBox.setBounds (area.removeFromTop (24));
+    area.removeFromTop (6);
+
+    auto placeKnob = [&] (juce::Slider& k, juce::Label& l)
+    {
+        auto row = area.removeFromTop (44);
+        k.setBounds (row.withSizeKeepingCentre (34, 34));
+        l.setBounds (area.removeFromTop (12));
+    };
+
+    placeKnob (posKnob, posLbl);
+    placeKnob (distKnob, distLbl);
+    placeKnob (levelKnob, levelLbl);
+    placeKnob (panKnob, panLbl);
+
+    auto bottom = area.removeFromBottom (42);
+    phaseBtn.setBounds (bottom.removeFromTop (19));
+    activeBtn.setBounds (bottom.removeFromTop (20));
+}
+
+MicSimDrawer::MicSimDrawer (Chicago9Processor& p) : proc (p), micA (p, false), micB (p, true)
+{
+    micSimOnBtn.setClickingTogglesState (true);
+    addAndMakeVisible (micSimOnBtn);
+    micSimOnAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "micSimOn", micSimOnBtn);
+    addAndMakeVisible (micA);
+    addAndMakeVisible (micB);
+}
+
+void MicSimDrawer::paint (juce::Graphics& g)
+{
+    g.fillAll (juce::Colour (0xf515110c));
+    g.setColour (juce::Colour (0xffd9c48a));
+    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 1.5f);
+
+    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+    g.drawText ("DUAL MICROPHONE SIMULATOR (40s/50s)", 14, 8, 280, 20, juce::Justification::left);
+}
+
+void MicSimDrawer::resized()
+{
+    micSimOnBtn.setBounds (getWidth() - 102, 7, 90, 22);
+    auto strips = getLocalBounds().reduced (8).withTrimmedTop (26);
+    const int halfW = strips.getWidth() / 2;
+    micA.setBounds (strips.removeFromLeft (halfW).reduced (2));
+    micB.setBounds (strips.reduced (2));
+}
+
+//==============================================================================
 Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
-    : AudioProcessorEditor (&p), proc (p), fxDrawer (p)
+    : AudioProcessorEditor (&p), proc (p), fxDrawer (p), micDrawer (p)
 {
     setupKnob (input);
     setupKnob (volume);
@@ -397,11 +558,28 @@ Chicago9Editor::Chicago9Editor (Chicago9Processor& p)
     addAndMakeVisible (loadIRBtn);
 
     fxMenuBtn.setClickingTogglesState (true);
-    fxMenuBtn.onClick = [this] { fxDrawer.setVisible (fxMenuBtn.getToggleState()); };
+    fxMenuBtn.onClick = [this]
+    {
+        const bool showFx = fxMenuBtn.getToggleState();
+        fxDrawer.setVisible (showFx);
+        if (showFx) { micMenuBtn.setToggleState (false, juce::dontSendNotification); micDrawer.setVisible (false); }
+    };
     addAndMakeVisible (fxMenuBtn);
+
+    micMenuBtn.setClickingTogglesState (true);
+    micMenuBtn.onClick = [this]
+    {
+        const bool showMic = micMenuBtn.getToggleState();
+        micDrawer.setVisible (showMic);
+        if (showMic) { fxMenuBtn.setToggleState (false, juce::dontSendNotification); fxDrawer.setVisible (false); }
+    };
+    addAndMakeVisible (micMenuBtn);
 
     fxDrawer.setVisible (false);
     addChildComponent (fxDrawer);
+
+    micDrawer.setVisible (false);
+    addChildComponent (micDrawer);
 
     inputAtt  = std::make_unique<SliderAttachment> (proc.apvts, "input",  input);
     volumeAtt = std::make_unique<SliderAttachment> (proc.apvts, "volume", volume);
@@ -458,9 +636,10 @@ void Chicago9Editor::setupKnob (juce::Slider& s)
 
 void Chicago9Editor::resized()
 {
-    cabIRBox.setBounds (40, 14, 190, 26);
-    loadIRBtn.setBounds (236, 14, 76, 26);
-    fxMenuBtn.setBounds (416, 14, 104, 26);
+    cabIRBox.setBounds (40, 14, 180, 26);
+    loadIRBtn.setBounds (226, 14, 72, 26);
+    micMenuBtn.setBounds (346, 14, 76, 26);
+    fxMenuBtn.setBounds (428, 14, 92, 26);
 
     const auto panel = juce::Rectangle<int> (40, 372, 480, 108).reduced (10, 8);
     const int colW = panel.getWidth() / 5;
@@ -473,6 +652,7 @@ void Chicago9Editor::resized()
     }
 
     fxDrawer.setBounds (44, 66, 472, 276);
+    micDrawer.setBounds (44, 66, 472, 276);
 }
 
 void Chicago9Editor::paint (juce::Graphics& g)

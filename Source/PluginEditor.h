@@ -2,6 +2,13 @@
 
 #include "PluginProcessor.h"
 
+class MiniKnobLookAndFeel : public juce::LookAndFeel_V4
+{
+public:
+    void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
+                           float sliderPos, float startAngle, float endAngle, juce::Slider&) override;
+};
+
 class AmpLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
@@ -12,13 +19,13 @@ public:
                            bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
 };
 
-// Module graphique style rack/pédale vintage années 40/50
 class VintagePedalModule : public juce::Component
 {
 public:
     enum class Kind { Tuner, Drive, Vibe, Delay, Reverb };
 
     VintagePedalModule (Chicago9Processor& p, Kind kind);
+    ~VintagePedalModule() override;
     void paint (juce::Graphics& g) override;
     void resized() override;
     void setTunerState (float hz, float rms);
@@ -32,6 +39,7 @@ private:
 
     Chicago9Processor& proc;
     Kind kind;
+    MiniKnobLookAndFeel miniKnobLaf;
 
     juce::ToggleButton bypassBtn;
     std::unique_ptr<ButtonAttachment> bypassAtt;
@@ -54,6 +62,51 @@ public:
 
 private:
     VintagePedalModule tunerMod, driveMod, vibeMod, delayMod, reverbMod;
+};
+
+// Panneau double micro style studio/vintage (inspiré de l'écran de référence)
+class MicStripPanel : public juce::Component
+{
+public:
+    MicStripPanel (Chicago9Processor& p, bool isMicB);
+    ~MicStripPanel() override;
+    void paint (juce::Graphics& g) override;
+    void resized() override;
+
+private:
+    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+    using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
+    using ComboAttachment  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+
+    void setupKnob (juce::Slider& s, const juce::String& txt);
+
+    Chicago9Processor& proc;
+    bool isMicB;
+    MiniKnobLookAndFeel knobLaf;
+
+    juce::ComboBox modelBox;
+    juce::Slider posKnob, distKnob, levelKnob, panKnob;
+    juce::Label posLbl, distLbl, levelLbl, panLbl;
+    juce::ToggleButton phaseBtn { "PHASE" };
+    juce::ToggleButton activeBtn { "ACTIVE" };
+
+    std::unique_ptr<ComboAttachment> modelAtt;
+    std::unique_ptr<SliderAttachment> posAtt, distAtt, levelAtt, panAtt;
+    std::unique_ptr<ButtonAttachment> phaseAtt, activeAtt;
+};
+
+class MicSimDrawer : public juce::Component
+{
+public:
+    explicit MicSimDrawer (Chicago9Processor& p);
+    void paint (juce::Graphics& g) override;
+    void resized() override;
+
+private:
+    Chicago9Processor& proc;
+    juce::ToggleButton micSimOnBtn { "MIC SIM" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> micSimOnAtt;
+    MicStripPanel micA, micB;
 };
 
 class Chicago9Editor : public juce::AudioProcessorEditor, private juce::Timer
@@ -82,8 +135,10 @@ private:
     juce::ComboBox cabIRBox;
     juce::TextButton loadIRBtn { "IR .WAV" };
     juce::TextButton fxMenuBtn { "PEDALS" };
+    juce::TextButton micMenuBtn { "MICS" };
 
     FxRackDrawer fxDrawer;
+    MicSimDrawer micDrawer;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     std::unique_ptr<SliderAttachment> inputAtt, volumeAtt, sagAtt, masterAtt;

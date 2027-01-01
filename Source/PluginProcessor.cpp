@@ -48,6 +48,23 @@ Chicago9Processor::Chicago9Processor()
     delayMixParam    = apvts.getRawParameterValue ("delayMix");
     reverbOnParam    = apvts.getRawParameterValue ("reverbOn");
     reverbMixParam   = apvts.getRawParameterValue ("reverbMix");
+
+    micSimOnParam    = apvts.getRawParameterValue ("micSimOn");
+    micAModelParam   = apvts.getRawParameterValue ("micAModel");
+    micAPosParam     = apvts.getRawParameterValue ("micAPos");
+    micADistParam    = apvts.getRawParameterValue ("micADist");
+    micALevelParam   = apvts.getRawParameterValue ("micALevel");
+    micAPanParam     = apvts.getRawParameterValue ("micAPan");
+    micAPhaseParam   = apvts.getRawParameterValue ("micAPhase");
+    micAOnParam      = apvts.getRawParameterValue ("micAOn");
+
+    micBModelParam   = apvts.getRawParameterValue ("micBModel");
+    micBPosParam     = apvts.getRawParameterValue ("micBPos");
+    micBDistParam    = apvts.getRawParameterValue ("micBDist");
+    micBLevelParam   = apvts.getRawParameterValue ("micBLevel");
+    micBPanParam     = apvts.getRawParameterValue ("micBPan");
+    micBPhaseParam   = apvts.getRawParameterValue ("micBPhase");
+    micBOnParam      = apvts.getRawParameterValue ("micBOn");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout Chicago9Processor::createLayout()
@@ -71,7 +88,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout Chicago9Processor::createLay
         juce::StringArray { "1x8\" Lap Steel (Champ)", "1x8\" Ceramic Low-Eff", "1x10\" Studio", "Custom WAV IR" },
         0));
 
-    // Noms simplifies : Drive, Vibe, Delay, Reverb + Tuner
     layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "tunerOn", 1 }, "Tuner", false));
     layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "driveOn", 1 }, "Drive", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "driveGain", 1 }, "Drive Gain", 0.0f, 1.0f, 0.45f));
@@ -88,6 +104,33 @@ juce::AudioProcessorValueTreeState::ParameterLayout Chicago9Processor::createLay
 
     layout.add (std::make_unique<juce::AudioParameterBool>  (PID { "reverbOn", 1 }, "Reverb", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (PID { "reverbMix", 1 }, "Reverb Mix", 0.0f, 1.0f, 0.22f));
+
+    // Micros vintages classiques (années 40/50/60)
+    juce::StringArray micModels {
+        "Dynamic 57",
+        "Ribbon 44 (RCA)",
+        "Ribbon 77-DX",
+        "Dynamic 55 (Unidyne)",
+        "Condenser 47"
+    };
+
+    layout.add (std::make_unique<juce::AudioParameterBool>   (PID { "micSimOn", 1 }, "Mic Sim", true));
+
+    layout.add (std::make_unique<juce::AudioParameterChoice> (PID { "micAModel", 1 }, "Mic A Model", micModels, 0));
+    layout.add (std::make_unique<juce::AudioParameterFloat>  (PID { "micAPos", 1 }, "Mic A Position", 0.0f, 1.0f, 0.30f));
+    layout.add (std::make_unique<juce::AudioParameterFloat>  (PID { "micADist", 1 }, "Mic A Distance", 0.0f, 1.0f, 0.15f));
+    layout.add (std::make_unique<juce::AudioParameterFloat>  (PID { "micALevel", 1 }, "Mic A Level (dB)", -24.0f, 6.0f, -3.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat>  (PID { "micAPan", 1 }, "Mic A Pan", -1.0f, 1.0f, -0.25f));
+    layout.add (std::make_unique<juce::AudioParameterBool>   (PID { "micAPhase", 1 }, "Mic A Phase", false));
+    layout.add (std::make_unique<juce::AudioParameterBool>   (PID { "micAOn", 1 }, "Mic A Active", true));
+
+    layout.add (std::make_unique<juce::AudioParameterChoice> (PID { "micBModel", 1 }, "Mic B Model", micModels, 1));
+    layout.add (std::make_unique<juce::AudioParameterFloat>  (PID { "micBPos", 1 }, "Mic B Position", 0.0f, 1.0f, 0.65f));
+    layout.add (std::make_unique<juce::AudioParameterFloat>  (PID { "micBDist", 1 }, "Mic B Distance", 0.0f, 1.0f, 0.35f));
+    layout.add (std::make_unique<juce::AudioParameterFloat>  (PID { "micBLevel", 1 }, "Mic B Level (dB)", -24.0f, 6.0f, -9.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat>  (PID { "micBPan", 1 }, "Mic B Pan", -1.0f, 1.0f, 0.25f));
+    layout.add (std::make_unique<juce::AudioParameterBool>   (PID { "micBPhase", 1 }, "Mic B Phase", false));
+    layout.add (std::make_unique<juce::AudioParameterBool>   (PID { "micBOn", 1 }, "Mic B Active", false));
 
     return layout;
 }
@@ -130,6 +173,51 @@ void Chicago9Processor::updateCabinetFilters (int irChoice)
     }
 }
 
+void Chicago9Processor::updateMicFilters (int micChoice, float position, float distance, MicBranch& branch)
+{
+    // position: 0.0 = centre du cône (brillant/agressif), 1.0 = bord (chaud/doux)
+    // distance: 0.0 = collé à la grille (effet de proximité), 1.0 = reculé (pièce/air)
+    double hp = 85.0, p1Freq = 240.0, p1Gain = 1.0, p2Freq = 3400.0, p2Gain = 3.5, lp = 6800.0;
+
+    switch (micChoice)
+    {
+        case 0: // Dynamic 57 (présence haut-médium, coupe douce en bas/haut)
+            hp = 110.0; p1Freq = 320.0; p1Gain = 1.5; p2Freq = 4200.0; p2Gain = 4.5; lp = 6400.0;
+            break;
+        case 1: // Ribbon 44 (RCA 1930s/40s : graves ronds, aigus soyeux)
+            hp = 55.0;  p1Freq = 180.0; p1Gain = 2.5; p2Freq = 2400.0; p2Gain = -1.5; lp = 4700.0;
+            break;
+        case 2: // Ribbon 77-DX (vintage chaleureux, médiums creusés légers)
+            hp = 68.0;  p1Freq = 210.0; p1Gain = 1.8; p2Freq = 2900.0; p2Gain = 0.5; lp = 5300.0;
+            break;
+        case 3: // Dynamic 55 Unidyne (années 40/50, timbre vocal/blues)
+            hp = 125.0; p1Freq = 450.0; p1Gain = 2.8; p2Freq = 3100.0; p2Gain = 2.5; lp = 5200.0;
+            break;
+        case 4: // Condenser 47 (large membrane, plus ouvert)
+            hp = 48.0;  p1Freq = 150.0; p1Gain = 1.2; p2Freq = 5200.0; p2Gain = 2.8; lp = 9500.0;
+            break;
+        default:
+            break;
+    }
+
+    // Effet du placement (centre -> bord)
+    p2Freq *= (1.0 - 0.35 * (double) position);
+    p2Gain -= 4.5 * (double) position;
+    lp     *= (1.0 - 0.42 * (double) position);
+
+    // Effet de la distance (proximité -> recul)
+    const double proxBoost = (1.0 - (double) distance) * ((micChoice == 1 || micChoice == 2) ? 4.5 : 2.2);
+    p1Gain += proxBoost;
+    const double roomLPFreq = 9500.0 - (double) distance * 6200.0;
+
+    branch.hp.setHighPass (currentSampleRate, hp, 0.7071);
+    branch.peak1.setPeak (currentSampleRate, p1Freq, 1.0, p1Gain);
+    branch.peak2.setPeak (currentSampleRate, p2Freq, 1.2, p2Gain);
+    branch.lp1.setLowPass (currentSampleRate, lp, 0.5412);
+    branch.lp2.setLowPass (currentSampleRate, lp, 1.3066);
+    branch.roomLP.setLowPass (currentSampleRate, juce::jlimit (1800.0, 12000.0, roomLPFreq), 0.7071);
+}
+
 void Chicago9Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
@@ -146,7 +234,6 @@ void Chicago9Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
     delayBuffer.setSize (2, (int) (sampleRate * 1.2), false, true, true);
     delayWritePos = 0;
 
-    // Accordeur : ~200 ms de tampon pour capturer le Mi grave (82 Hz) proprement
     const int ringLen = std::max (2048, (int) (sampleRate * 0.20));
     tunerRing.assign ((size_t) ringLen, 0.0f);
     tunerFrame.assign ((size_t) (ringLen / 2), 0.0f);
@@ -236,7 +323,6 @@ void Chicago9Processor::updateTuner (const float* leftData, const float* rightDa
         tunerFrame[(size_t) i] = tunerRing[(size_t) idx];
     }
 
-    // YIN simplifié (différence cumulée normalisée + interpolation parabolique)
     const int minTau = std::max (2, (int) (currentSampleRate / 1200.0));
     const int maxTau = std::min (halfLen - 2, (int) (currentSampleRate / 60.0));
     if (maxTau <= minTau + 2)
@@ -348,11 +434,10 @@ void Chicago9Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (numChannels < 2 || numSamples == 0)
         return;
 
-    // Accordeur en amont (fonctionne même si la guitare est jouée en direct)
     if (tunerOnParam->load() > 0.5f)
         updateTuner (buffer.getReadPointer (0), buffer.getReadPointer (1), numChannels, numSamples);
 
-    // 1. Drive (DOD 250 vintage)
+    // 1. Drive
     if (driveOnParam->load() > 0.5f)
     {
         const float driveGain  = 1.2f + driveGainParam->load() * 14.0f;
@@ -371,7 +456,7 @@ void Chicago9Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    // 2. Vibe (Univibe)
+    // 2. Vibe
     if (vibeOnParam->load() > 0.5f)
     {
         const float rate  = vibeRateParam->load();
@@ -459,7 +544,85 @@ void Chicago9Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    // 5. Delay (Carbon Copy)
+    // 4b. Simulateur de micros (double micro A/B : modèle, position, distance, level, pan, phase)
+    if (micSimOnParam->load() > 0.5f)
+    {
+        const bool aOn = micAOnParam->load() > 0.5f;
+        const bool bOn = micBOnParam->load() > 0.5f;
+
+        if (aOn || bOn)
+        {
+            const int   mA   = (int) micAModelParam->load();
+            const float posA = micAPosParam->load();
+            const float dstA = micADistParam->load();
+            const float lvlA = juce::Decibels::decibelsToGain (micALevelParam->load());
+            const float panA = micAPanParam->load();
+            const float phA  = (micAPhaseParam->load() > 0.5f) ? -1.0f : 1.0f;
+
+            const int   mB   = (int) micBModelParam->load();
+            const float posB = micBPosParam->load();
+            const float dstB = micBDistParam->load();
+            const float lvlB = juce::Decibels::decibelsToGain (micBLevelParam->load());
+            const float panB = micBPanParam->load();
+            const float phB  = (micBPhaseParam->load() > 0.5f) ? -1.0f : 1.0f;
+
+            const float gainAL = lvlA * phA * std::cos ((panA + 1.0f) * 0.25f * juce::MathConstants<float>::pi);
+            const float gainAR = lvlA * phA * std::sin ((panA + 1.0f) * 0.25f * juce::MathConstants<float>::pi);
+            const float gainBL = lvlB * phB * std::cos ((panB + 1.0f) * 0.25f * juce::MathConstants<float>::pi);
+            const float gainBR = lvlB * phB * std::sin ((panB + 1.0f) * 0.25f * juce::MathConstants<float>::pi);
+
+            for (int c = 0; c < 2; ++c)
+            {
+                updateMicFilters (mA, posA, dstA, ch[c].micA);
+                updateMicFilters (mB, posB, dstB, ch[c].micB);
+            }
+
+            juce::AudioBuffer<float> dryCopy (2, numSamples);
+            dryCopy.copyFrom (0, 0, buffer, 0, 0, numSamples);
+            dryCopy.copyFrom (1, 0, buffer, 1, 0, numSamples);
+            buffer.clear();
+
+            for (int c = 0; c < 2; ++c)
+            {
+                const float* src = dryCopy.getReadPointer (c);
+                float* outL = buffer.getWritePointer (0);
+                float* outR = buffer.getWritePointer (1);
+
+                for (int i = 0; i < numSamples; ++i)
+                {
+                    const float x = src[i];
+                    if (aOn)
+                    {
+                        auto& ma = ch[c].micA;
+                        float ya = ma.hp.process (x);
+                        ya = ma.peak1.process (ya);
+                        ya = ma.peak2.process (ya);
+                        ya = ma.lp1.process (ya);
+                        ya = ma.lp2.process (ya);
+                        const float airA = ma.roomLP.process (ya);
+                        ya = ya * (1.0f - 0.35f * dstA) + airA * (0.45f * dstA);
+                        outL[i] += ya * gainAL * 0.5f;
+                        outR[i] += ya * gainAR * 0.5f;
+                    }
+                    if (bOn)
+                    {
+                        auto& mb = ch[c].micB;
+                        float yb = mb.hp.process (x);
+                        yb = mb.peak1.process (yb);
+                        yb = mb.peak2.process (yb);
+                        yb = mb.lp1.process (yb);
+                        yb = mb.lp2.process (yb);
+                        const float airB = mb.roomLP.process (yb);
+                        yb = yb * (1.0f - 0.35f * dstB) + airB * (0.45f * dstB);
+                        outL[i] += yb * gainBL * 0.5f;
+                        outR[i] += yb * gainBR * 0.5f;
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Delay
     if (delayOnParam->load() > 0.5f && delayBuffer.getNumSamples() > 1)
     {
         const int maxDelay = delayBuffer.getNumSamples() - 1;
@@ -488,7 +651,7 @@ void Chicago9Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    // 6. Reverb (Spring)
+    // 6. Reverb
     if (reverbOnParam->load() > 0.5f)
     {
         const float mix = reverbMixParam->load();

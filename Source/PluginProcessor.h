@@ -65,6 +65,19 @@ private:
     }
 };
 
+struct MicBranch
+{
+    Biquad hp, peak1, peak2, lp1, lp2, roomLP;
+    float roomEnv = 0.0f;
+
+    void reset()
+    {
+        for (auto* f : { &hp, &peak1, &peak2, &lp1, &lp2, &roomLP })
+            f->reset();
+        roomEnv = 0.0f;
+    }
+};
+
 struct Channel
 {
     Biquad coupHP1, plateLP1, coupHP2, plateLP2, interHP, interLP, outHP, outLP;
@@ -72,6 +85,7 @@ struct Channel
     std::array<Biquad, 4> vibeAP;
     Biquad spkHP, spkPeak1, spkPeak2, spkLP1, spkLP2;
     Biquad delayLP;
+    MicBranch micA, micB;
 
     float sagEnv = 0.0f;
     float delayLPState = 0.0f;
@@ -83,6 +97,8 @@ struct Channel
             f->reset();
         for (auto& ap : vibeAP)
             ap.reset();
+        micA.reset();
+        micB.reset();
         sagEnv = 0.0f;
         delayLPState = 0.0f;
     }
@@ -128,6 +144,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     float tubeChain (Channel& c, float x, float inGain, float volLin, float sag) noexcept;
     void updateCabinetFilters (int irChoice);
+    void updateMicFilters (int micChoice, float position, float distance, MicBranch& branch);
     void updateTuner (const float* leftData, const float* rightData, int numChannels, int numSamples);
 
     std::atomic<float>* inputParam  = nullptr;
@@ -151,6 +168,24 @@ private:
     std::atomic<float>* reverbOnParam   = nullptr;
     std::atomic<float>* reverbMixParam  = nullptr;
 
+    // Simulateur de micros (double micro style studio/vintage : A & B)
+    std::atomic<float>* micSimOnParam   = nullptr;
+    std::atomic<float>* micAModelParam  = nullptr;
+    std::atomic<float>* micAPosParam    = nullptr;
+    std::atomic<float>* micADistParam   = nullptr;
+    std::atomic<float>* micALevelParam  = nullptr;
+    std::atomic<float>* micAPanParam    = nullptr;
+    std::atomic<float>* micAPhaseParam  = nullptr;
+    std::atomic<float>* micAOnParam     = nullptr;
+
+    std::atomic<float>* micBModelParam  = nullptr;
+    std::atomic<float>* micBPosParam    = nullptr;
+    std::atomic<float>* micBDistParam   = nullptr;
+    std::atomic<float>* micBLevelParam  = nullptr;
+    std::atomic<float>* micBPanParam    = nullptr;
+    std::atomic<float>* micBPhaseParam  = nullptr;
+    std::atomic<float>* micBOnParam     = nullptr;
+
     juce::dsp::Oversampling<float> oversampling { 2, 2,
         juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false };
 
@@ -165,7 +200,7 @@ private:
     juce::dsp::Reverb springReverb;
     juce::dsp::Reverb::Parameters reverbParams;
 
-    // Accordeur guitare (YIN / NSDF-like autocorrelation avec filtre passe-bas)
+    // Accordeur guitare (YIN)
     Biquad tunerLP;
     std::vector<float> tunerRing;
     std::vector<float> tunerFrame;
